@@ -130,20 +130,53 @@ routes.get("/mailboxes", async (c) => {
 });
 
 // 邮箱历史：最近 30 天创建记录，滚动窗口（更早的由定时任务物理删除；列按秒存储）
+// 支持 ?q= 地址模糊搜索与 ?cursor=created_at:id 游标分页
 routes.get("/mailbox-history", async (c) => {
+  const q = (c.req.query("q") ?? "").trim().toLowerCase();
+  const cursor = c.req.query("cursor") ?? "";
+  if (q.length > 64 || cursor.length > 128)
+    return failure("VALIDATION_ERROR", "Invalid query", 400);
+  const params: unknown[] = [
+    c.get("account").id,
+    Math.floor((Date.now() - 30 * 86400_000) / 1000),
+  ];
+  let where = "user_id=? AND created_at>=?";
+  if (q) {
+    where += " AND address LIKE ? ESCAPE '\\'";
+    params.push("%" + q.replace(/[\\%_]/g, (m) => "\\" + m) + "%");
+  }
+  if (cursor) {
+    const sep = cursor.lastIndexOf(":");
+    const cursorSec = Number(cursor.slice(0, sep));
+    const cursorId = cursor.slice(sep + 1);
+    if (sep < 1 || !Number.isFinite(cursorSec) || !cursorId)
+      return failure("VALIDATION_ERROR", "Invalid cursor", 400);
+    where += " AND (created_at < ? OR (created_at = ? AND id < ?))";
+    params.push(cursorSec, cursorSec, cursorId);
+  }
   const result = await c.env.DB.prepare(
-    "SELECT address, created_at, expires_at FROM mailboxes WHERE user_id=? AND created_at>=? ORDER BY created_at DESC LIMIT 20",
+    `SELECT id, address, created_at, expires_at FROM mailboxes WHERE ${where} ORDER BY created_at DESC, id DESC LIMIT 21`,
   )
-    .bind(c.get("account").id, Math.floor((Date.now() - 30 * 86400_000) / 1000))
-    .all<{ address: string; created_at: number; expires_at: number | null }>();
+    .bind(...params)
+    .all<{
+      id: string;
+      address: string;
+      created_at: number;
+      expires_at: number | null;
+    }>();
   // 历史数据存在秒/毫秒两种时间存储，统一归一化为毫秒
   const ms = (v: number | null) => (v ? (v < 1e12 ? v * 1000 : v) : null);
+  const page = result.results.slice(0, 20);
   return c.json({
-    history: result.results.map((row) => ({
+    history: page.map((row) => ({
       address: row.address,
       createdAt: ms(row.created_at) ?? 0,
       expiresAt: ms(row.expires_at),
     })),
+    nextCursor:
+      result.results.length > 20
+        ? `${page[19].created_at}:${page[19].id}`
+        : null,
   });
 });
 

@@ -1,5 +1,10 @@
 import { useEffect, useState, useRef, useCallback } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  useQuery,
+  useMutation,
+  useQueryClient,
+  useInfiniteQuery,
+} from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import Cookies from "js-cookie";
 import { Link } from "react-router-dom";
@@ -46,7 +51,6 @@ import { MailDetail } from "./MailDetail.tsx";
 import { CountdownTimer } from "../components/CountdownTimer.tsx";
 // feat: 导入发件弹窗
 import { useSenderModal } from "../components/sender.tsx";
-import { HomeSeoSection } from "../components/HomeSeoSection.tsx";
 import { trackEvent } from "../lib/analytics.ts";
 import { SEO_LOCALES, type SeoLocaleConfig } from "../../../shared/seo";
 
@@ -136,14 +140,27 @@ export function Home({ locale = SEO_LOCALES[0] }: { locale?: SeoLocaleConfig }) 
     retry: false,
   });
 
-  // 邮箱历史：数据库记录的最近 30 天创建记录（登录后）
-  const { data: history = [], refetch: refetchHistory } = useQuery({
-    queryKey: ["mailbox-history", account?.id],
-    queryFn: fetchMailboxHistory,
+  // 邮箱历史：数据库记录的最近 30 天创建记录（登录后），支持搜索与分页
+  const [historySearch, setHistorySearch] = useState("");
+  const [historyQuery, setHistoryQuery] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(
+      () => setHistoryQuery(historySearch.trim().toLowerCase()),
+      300,
+    );
+    return () => clearTimeout(timer);
+  }, [historySearch]);
+  const historyList = useInfiniteQuery({
+    queryKey: ["mailbox-history", account?.id, historyQuery],
+    queryFn: ({ pageParam }) => fetchMailboxHistory(historyQuery, pageParam),
     enabled: !!account,
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) => lastPage.nextCursor,
     staleTime: 30_000,
     retry: false,
   });
+  const history = historyList.data?.pages.flatMap((p) => p.history) ?? [];
+  const refetchHistory = historyList.refetch;
 
   // 恢复历史邮箱：有效则补签凭证，过期则同地址重建
   const handleRestoreHistory = async (entryAddress: string) => {
@@ -298,9 +315,9 @@ export function Home({ locale = SEO_LOCALES[0] }: { locale?: SeoLocaleConfig }) 
       trackEvent("mailbox_created", { domain: selectedDomain, locale: locale.i18nCode });
       if (account) void refetchHistory();
       toast.success(t("Email created successfully")); // feat: 使用全局 toast 提示
-    } catch (error) {
-      toast.error(t("Failed to verify captcha"));
-      console.error("Turnstile verification failed:", error);
+    } catch (error: any) {
+      toast.error(error?.message || t("Failed to create mailbox"));
+      console.error("Mailbox creation failed:", error);
     }
   };
 
@@ -651,6 +668,15 @@ export function Home({ locale = SEO_LOCALES[0] }: { locale?: SeoLocaleConfig }) 
               showModal={showHistoryModal}
               setShowModal={setShowHistoryModal}
               title={zh ? "历史邮箱" : "Mailbox history"}>
+              <div className="mb-4">
+                <input
+                  type="search"
+                  value={historySearch}
+                  onChange={(e) => setHistorySearch(e.target.value)}
+                  placeholder={zh ? "搜索邮箱" : "Search mailboxes"}
+                  className="w-full rounded-md border border-cyan-50/20 bg-white/10 px-3 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-cyan-400 focus:outline-none"
+                />
+              </div>
               <ul className="flex flex-col gap-1.5">
                 {history.map((entry) => {
                   const active = (entry.expiresAt ?? 0) > Date.now();
@@ -700,6 +726,26 @@ export function Home({ locale = SEO_LOCALES[0] }: { locale?: SeoLocaleConfig }) 
                   );
                 })}
               </ul>
+              {history.length === 0 && !historyList.isFetching && (
+                <p className="py-8 text-center text-sm text-zinc-400">
+                  {zh ? "没有匹配的记录" : "No matching mailboxes"}
+                </p>
+              )}
+              {historyList.hasNextPage && (
+                <button
+                  type="button"
+                  onClick={() => void historyList.fetchNextPage()}
+                  disabled={historyList.isFetchingNextPage}
+                  className="mt-4 w-full rounded-md border border-cyan-50/20 bg-white/5 px-3 py-2 text-sm text-zinc-200 hover:border-cyan-400/40 disabled:cursor-not-allowed disabled:opacity-50">
+                  {historyList.isFetchingNextPage
+                    ? zh
+                      ? "加载中…"
+                      : "Loading…"
+                    : zh
+                      ? "加载更多"
+                      : "Load more"}
+                </button>
+              )}
             </InfoModal>
           </>
         )}
@@ -737,7 +783,6 @@ export function Home({ locale = SEO_LOCALES[0] }: { locale?: SeoLocaleConfig }) 
       </div>
       <div className="home-statistics"><SiteStats /></div>
     </div>
-    <HomeSeoSection locale={locale} />
     </>
   );
 }

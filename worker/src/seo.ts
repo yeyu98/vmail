@@ -284,10 +284,11 @@ export function renderSeoHtml(
   page: PublicPageMeta,
   origin: string,
   initialConfig?: PublicAppConfig,
+  ssrBody?: string,
 ): string {
   const base = templateHtml || FALLBACK_HTML_TEMPLATE;
   const seoHead = buildSeoHeadTags(page, origin, initialConfig);
-  const ssrFallback = buildSsrFallbackHtml(page);
+  const ssrFallback = ssrBody ?? buildSsrFallbackHtml(page);
 
   let html = base.replace(
     /<html\b[^>]*>/i,
@@ -311,6 +312,16 @@ export function renderSeoHtml(
 
   return html;
 }
+
+// 爬虫 UA：继续输出完整 SEO 文字；普通浏览器输出 loading 壳，避免刷新时闪现大段文字
+const CRAWLER_UA =
+  /(googlebot|bingbot|yandexbot|baiduspider|duckduckbot|slurp|facebookexternalhit|twitterbot|linkedinbot|semrushbot|ahrefsbot|mj12bot|dotbot|petalbot|applebot|discordbot|slackbot|pinterestbot|vkshare|w3c_validator)/i;
+
+const LOADING_SSR_HTML = `<div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1rem;background:#1d2120;color:#eef3f0;font-family:system-ui,-apple-system,sans-serif">
+  <div style="font-size:1.25rem;font-weight:600;letter-spacing:.06em">VMAIL</div>
+  <div style="width:28px;height:28px;border:3px solid rgba(255,255,255,.15);border-top-color:#22d3ee;border-radius:50%;animation:vmail-loading .8s linear infinite"></div>
+  <style>@keyframes vmail-loading{to{transform:rotate(360deg)}}</style>
+</div>`;
 
 export function createRobotsResponse(
   requestUrl: string,
@@ -346,12 +357,19 @@ export function createSeoHtmlResponse(
   requestUrl: string,
   betterAuthUrl: string | undefined,
   initialConfig?: PublicAppConfig,
+  userAgent?: string,
 ): Response {
   const parsedUrl = new URL(requestUrl);
   const page = resolvePublicRoute(parsedUrl.pathname);
   const origin = getCanonicalOrigin(betterAuthUrl, requestUrl);
   const status = page.kind === "not-found" ? 404 : 200;
-  const html = renderSeoHtml(templateHtml, page, origin, initialConfig);
+  const html = renderSeoHtml(
+    templateHtml,
+    page,
+    origin,
+    initialConfig,
+    CRAWLER_UA.test(userAgent ?? "") ? undefined : LOADING_SSR_HTML,
+  );
 
   const headers = new Headers({
     "Content-Type": "text/html; charset=utf-8",

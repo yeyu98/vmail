@@ -182,10 +182,22 @@ export interface MailboxHistoryEntry {
   expiresAt: number | null;
 }
 
-export async function fetchMailboxHistory(): Promise<MailboxHistoryEntry[]> {
-  const response = await fetch("/api/account/mailbox-history");
+export async function fetchMailboxHistory(
+  q: string,
+  cursor?: string | null,
+): Promise<{
+  history: MailboxHistoryEntry[];
+  nextCursor: string | null;
+}> {
+  const params = new URLSearchParams();
+  if (q) params.set("q", q);
+  if (cursor) params.set("cursor", cursor);
+  const response = await fetch(
+    "/api/account/mailbox-history" +
+      (params.size ? "?" + params.toString() : ""),
+  );
   if (!response.ok) throw new Error("Failed to load mailbox history");
-  return (await response.json()).history;
+  return response.json();
 }
 
 export async function restoreMailbox(address: string): Promise<{

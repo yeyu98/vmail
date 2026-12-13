@@ -707,6 +707,7 @@ export default {
       request.url,
       env.BETTER_AUTH_URL,
       buildPublicConfig(env),
+      request.headers.get('user-agent') ?? '',
     );
 
     if (request.method === 'HEAD') {
