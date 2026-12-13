@@ -7,7 +7,7 @@ import ApiIcon from "./icons/ApiIcon";
 import ServerIcon from "./icons/ServerIcon";
 
 // vmail.dev 域名的历史数据基础值
-const VMAIL_DEV_BASE_STATS = {
+const MAIL_DEV_BASE_STATS = {
   totalAddressesCreated: 56023,
   totalEmailsReceived: 1342678,
   totalApiKeysCreated: 1840,
@@ -15,7 +15,7 @@ const VMAIL_DEV_BASE_STATS = {
 };
 
 // 检查是否是 vmail.dev 域名
-function isVmailDev(): boolean {
+function isMailDev(): boolean {
   return (
     typeof window !== "undefined" && window.location.hostname === "vmail.dev"
   );
@@ -46,7 +46,7 @@ function StatCard({ icon, label, value, color }: StatCardProps) {
 }
 
 function mergeWithBase(stats: SiteStatsType): SiteStatsType {
-  if (!isVmailDev()) {
+  if (!isMailDev()) {
     return stats;
   }
 
@@ -54,15 +54,15 @@ function mergeWithBase(stats: SiteStatsType): SiteStatsType {
     totals: {
       totalAddressesCreated:
         stats.totals.totalAddressesCreated +
-        VMAIL_DEV_BASE_STATS.totalAddressesCreated,
+        MAIL_DEV_BASE_STATS.totalAddressesCreated,
       totalEmailsReceived:
         stats.totals.totalEmailsReceived +
-        VMAIL_DEV_BASE_STATS.totalEmailsReceived,
+        MAIL_DEV_BASE_STATS.totalEmailsReceived,
       totalApiKeysCreated:
         stats.totals.totalApiKeysCreated +
-        VMAIL_DEV_BASE_STATS.totalApiKeysCreated,
+        MAIL_DEV_BASE_STATS.totalApiKeysCreated,
       totalApiCalls:
-        stats.totals.totalApiCalls + VMAIL_DEV_BASE_STATS.totalApiCalls,
+        stats.totals.totalApiCalls + MAIL_DEV_BASE_STATS.totalApiCalls,
     },
   };
 }

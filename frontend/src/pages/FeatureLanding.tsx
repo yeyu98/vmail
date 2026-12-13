@@ -17,7 +17,7 @@ export function FeatureLanding({ feature }: { feature: FeatureLandingConfig }) {
         className="mb-6 flex items-center gap-2 text-xs text-[#9eaea3]"
       >
         <Link to="/" className="hover:text-white">
-          Vmail
+          Mail
         </Link>
         <span aria-hidden="true">/</span>
         <span className="text-zinc-300">{feature.h1}</span>
@@ -125,7 +125,7 @@ export function FeatureLanding({ feature }: { feature: FeatureLandingConfig }) {
             <thead className="bg-[#29312c] text-[#9eaea3]">
               <tr>
                 <th className="p-4">Capability</th>
-                <th className="p-4 text-[#b7e4c2]">Vmail</th>
+                <th className="p-4 text-[#b7e4c2]">Mail</th>
                 <th className="p-4">Typical alternative</th>
               </tr>
             </thead>
@@ -167,7 +167,7 @@ export function FeatureLanding({ feature }: { feature: FeatureLandingConfig }) {
 
       <section className="mt-10">
         <h2 className="mb-4 text-lg font-semibold text-white">
-          Related Vmail guides
+          Related Mail guides
         </h2>
         <div className="grid gap-3 md:grid-cols-3">
           {siblings.map((sibling) => (

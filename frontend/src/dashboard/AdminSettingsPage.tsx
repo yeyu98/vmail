@@ -73,7 +73,7 @@ export function AdminSettingsPage() {
               <span className="metric-note">
                 {zh ? "运行版本" : "Running version"}
               </span>
-              <h2>Vmail v{q.data.version}</h2>
+              <h2>Mail v{q.data.version}</h2>
             </div>
             <div>
               <span className="metric-note">

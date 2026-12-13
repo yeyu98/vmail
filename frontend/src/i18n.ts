@@ -1,6 +1,5 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
-import LanguageDetector from "i18next-browser-languagedetector";
 import Backend from "i18next-http-backend";
 import { getLocaleByPath } from "../../shared/seo";
 
@@ -13,16 +12,14 @@ const initialLocale =
 i18n
   // 使用 i18next-http-backend 插件，它允许从服务器或公共文件夹加载翻译文件
   .use(Backend)
-  // 使用 i18next-browser-languagedetector 插件自动检测用户浏览器语言
-  .use(LanguageDetector)
   // 将 i18n 实例传递给 react-i18next，使其可以在 React 组件中使用
   .use(initReactI18next)
   // 初始化 i18next
   .init({
     // 调试模式，将在控制台输出 i18n 相关信息
     debug: false,
-    // 仅在访问本地化路由（/ja、/de 等）时锁定语言；根路径交给用户偏好或默认中文
-    lng: initialLocale?.slug ? initialLocale.i18nCode : undefined,
+    // 界面语言固定为中文；仅本地化 SEO 路由（/ja、/de 等）按路由语言渲染
+    lng: initialLocale?.slug ? initialLocale.i18nCode : "zh",
     // 如果检测到的语言不受支持，则回退到该语言
     fallbackLng: "zh",
     // fix: 显式指定要加载的命名空间为 'common'
@@ -54,16 +51,6 @@ i18n
     backend: {
       // 翻译文件的加载路径, e.g., /locales/en/common.json
       loadPath: "/locales/{{lng}}/{{ns}}.json",
-    },
-    // 语言检测器的配置
-    detection: {
-      // 只认用户显式保存过的偏好；无偏好时使用默认中文（fallbackLng）
-      order: ["cookie", "localStorage"],
-      // 缓存检测到的语言到这些位置
-      caches: ["cookie", "localStorage"],
-      // 用于缓存的 key 名称
-      lookupCookie: "i18next",
-      lookupLocalStorage: "i18nextLng",
     },
   });
 

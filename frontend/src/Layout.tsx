@@ -19,7 +19,8 @@ export function Layout() {
 
   useEffect(() => {
     const routeLocale = getLocaleByPath(pathname);
-    if (routeLocale && i18n.language !== routeLocale.i18nCode) {
+    // 仅本地化 SEO 路由（/ja、/de 等）同步语言；根路径固定中文
+    if (routeLocale?.slug && i18n.language !== routeLocale.i18nCode) {
       void i18n.changeLanguage(routeLocale.i18nCode);
     }
   }, [pathname, i18n]);

@@ -110,7 +110,7 @@ export function DashboardLayout() {
           <span className="brand-mark">
             <Icon name="mail" />
           </span>
-          Vmail
+          Mail
         </Link>
         <h1>{zh ? "登录控制台" : "Sign in to your dashboard"}</h1>
         <p>
@@ -144,7 +144,7 @@ export function DashboardLayout() {
             <Icon name="mail" />
           </span>
           <span>
-            Vmail<span className="brand-caption">WORKSPACE</span>
+            Mail<span className="brand-caption">WORKSPACE</span>
           </span>
         </Link>
         <button
@@ -255,7 +255,7 @@ export function DashboardLayout() {
         </main>
         <footer className="dash-footer">
           <span>
-            Vmail · {zh ? "开源临时邮件服务" : "Open-source temporary email"}
+            Mail · {zh ? "开源临时邮件服务" : "Open-source temporary email"}
           </span>
           <a
             href="https://github.com/oiov/vmail"

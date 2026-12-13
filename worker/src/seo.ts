@@ -39,7 +39,7 @@ const FALLBACK_HTML_TEMPLATE = `<!doctype html>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Vmail</title>
+    <title>Mail</title>
     <!--SEO_HEAD-->
   </head>
   <body>
@@ -161,7 +161,7 @@ export function buildSeoHeadTags(
   const ogType =
     page.kind === "feature" || page.kind === "api-docs" ? "article" : "website";
   tags.push(
-    `<meta property="og:site_name" content="Vmail" />`,
+    `<meta property="og:site_name" content="Mail" />`,
     `<meta property="og:type" content="${ogType}" />`,
     `<meta property="og:title" content="${escapeHtml(page.title)}" />`,
     `<meta property="og:description" content="${escapeHtml(page.description)}" />`,
@@ -182,7 +182,7 @@ export function buildSeoHeadTags(
 
   if (initialConfig) {
     tags.push(
-      `<script>window.__VMAIL_CONFIG__=${safeJsonForScript(initialConfig)};</script>`,
+      `<script>window.__MAIL_CONFIG__=${safeJsonForScript(initialConfig)};</script>`,
     );
   }
 
@@ -195,7 +195,7 @@ export function buildSsrFallbackHtml(page: PublicPageMeta): string {
   }
 
   const sections: string[] = [
-    `<header><nav aria-label="Primary"><a href="/">Vmail</a> <a href="/api-docs">API Docs</a> <a href="/temporary-email-with-password">Password Recovery</a> <a href="/cloudflare-temp-email">Cloudflare Self-Host</a> <a href="/send-temporary-email">Send Temp Email</a> <a href="/email-testing-for-qa">QA API Testing</a> <a href="/custom-domain-temp-email">Custom Domain</a></nav></header>`,
+    `<header><nav aria-label="Primary"><a href="/">Mail</a> <a href="/api-docs">API Docs</a> <a href="/temporary-email-with-password">Password Recovery</a> <a href="/cloudflare-temp-email">Cloudflare Self-Host</a> <a href="/send-temporary-email">Send Temp Email</a> <a href="/email-testing-for-qa">QA API Testing</a> <a href="/custom-domain-temp-email">Custom Domain</a></nav></header>`,
     `<main>`,
     `<h1>${escapeHtml(page.h1)}</h1>`,
     `<p>${escapeHtml(page.summary)}</p>`,
@@ -318,7 +318,7 @@ const CRAWLER_UA =
   /(googlebot|bingbot|yandexbot|baiduspider|duckduckbot|slurp|facebookexternalhit|twitterbot|linkedinbot|semrushbot|ahrefsbot|mj12bot|dotbot|petalbot|applebot|discordbot|slackbot|pinterestbot|vkshare|w3c_validator)/i;
 
 const LOADING_SSR_HTML = `<div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1rem;background:#1d2120;color:#eef3f0;font-family:system-ui,-apple-system,sans-serif">
-  <div style="font-size:1.25rem;font-weight:600;letter-spacing:.06em">VMAIL</div>
+  <div style="font-size:1.25rem;font-weight:600;letter-spacing:.06em">MAIL</div>
   <div style="width:28px;height:28px;border:3px solid rgba(255,255,255,.15);border-top-color:#22d3ee;border-radius:50%;animation:vmail-loading .8s linear infinite"></div>
   <style>@keyframes vmail-loading{to{transform:rotate(360deg)}}</style>
 </div>`;

@@ -69,7 +69,7 @@ import { useSeoHead } from "./hooks/useSeoHead.ts";
 
 declare global {
   interface Window {
-    __VMAIL_CONFIG__?: AppConfig;
+    __MAIL_CONFIG__?: AppConfig;
   }
 }
 
@@ -85,13 +85,13 @@ function RouteHeadSync() {
 function App() {
   // AppConfig 状态，可以为 AppConfig 类型或 null
   const [config, setConfig] = useState<AppConfig | null>(() =>
-    typeof window !== "undefined" && window.__VMAIL_CONFIG__
-      ? window.__VMAIL_CONFIG__
+    typeof window !== "undefined" && window.__MAIL_CONFIG__
+      ? window.__MAIL_CONFIG__
       : null,
   );
   const [isUnlocked, setIsUnlocked] = useState(() =>
-    typeof window !== "undefined" && window.__VMAIL_CONFIG__
-      ? !window.__VMAIL_CONFIG__.sitePasswordEnabled
+    typeof window !== "undefined" && window.__MAIL_CONFIG__
+      ? !window.__MAIL_CONFIG__.sitePasswordEnabled
       : false,
   );
   const [unlockError, setUnlockError] = useState<string | null>(null);
@@ -153,7 +153,7 @@ function App() {
       <div className="flex min-h-screen items-center justify-center bg-zinc-900 p-6 text-white">
         <div className="max-w-lg rounded-xl border border-amber-700/50 p-8">
           <h1 className="mb-4 text-xl font-semibold">
-            Vmail setup required / 需要完成升级配置
+            Mail setup required / 需要完成升级配置
           </h1>
           <p className="mb-3 text-sm leading-7 text-zinc-300">
             The site operator needs to configure MAILBOX_TOKEN_SECRET.
@@ -213,7 +213,7 @@ function App() {
                 <Route
                   path="/about"
                   element={
-                    <StaticPageShell title="About Vmail.dev">
+                    <StaticPageShell title="About Mail.dev">
                       <About />
                     </StaticPageShell>
                   }

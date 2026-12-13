@@ -20,7 +20,7 @@ export function ApiDocs() {
   const nodeSample = `const res = await fetch("${window.location.origin}/api/v1/mailboxes", {
   method: "POST",
   headers: {
-    Authorization: \`Bearer \${process.env.VMAIL_API_KEY}\`,
+    Authorization: \`Bearer \${process.env.MAIL_API_KEY}\`,
     "Content-Type": "application/json",
   },
   body: JSON.stringify({ expiresIn: 3600 }),
@@ -28,7 +28,7 @@ export function ApiDocs() {
 const { data: mailbox } = await res.json();`;
   const pythonSample = `import os, requests
 
-headers = {"Authorization": f"Bearer {os.environ['VMAIL_API_KEY']}"}
+headers = {"Authorization": f"Bearer {os.environ['MAIL_API_KEY']}"}
 mailbox = requests.post(
     "${window.location.origin}/api/v1/mailboxes",
     headers=headers,
@@ -71,7 +71,7 @@ messages = requests.get(
     <main className="public-docs mx-auto w-full max-w-5xl px-5 pb-20 pt-28 text-white md:px-10">
       <div className="mb-10">
         <h1 className="text-4xl font-semibold">
-          {zh ? "Vmail 临时邮箱 REST API 文档" : API_DOCS_META.h1}
+          {zh ? "Mail 临时邮箱 REST API 文档" : API_DOCS_META.h1}
         </h1>
         <p className="my-4 text-zinc-400">
           {zh
@@ -222,7 +222,7 @@ messages = requests.get(
             Automated Email Testing for QA & Playwright →
           </Link>
           <Link to="/cloudflare-temp-email" className="hover:underline">
-            Self-host Vmail on Cloudflare Workers →
+            Self-host Mail on Cloudflare Workers →
           </Link>
           <Link to="/custom-domain-temp-email" className="hover:underline">
             Temp Mail with Custom Domain →

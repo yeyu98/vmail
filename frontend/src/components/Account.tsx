@@ -145,7 +145,7 @@ export function LoginDialog({
           @
         </div>
         <h2 id="login-title" className="text-2xl font-semibold">
-          {zh ? "登录 Vmail" : "Sign in to Vmail"}
+          {zh ? "登录 Mail" : "Sign in to Mail"}
         </h2>
         <p className="mb-7 mt-3 text-sm leading-6 text-zinc-400">
           {zh

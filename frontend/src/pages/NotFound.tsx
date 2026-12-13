@@ -8,7 +8,7 @@ export function NotFound() {
       </p>
       <h1 className="mt-2 text-3xl font-semibold">Page not found</h1>
       <p className="mt-3 text-sm leading-6 text-[#9eaea3]">
-        The page you requested does not exist on Vmail.
+        The page you requested does not exist on Mail.
       </p>
       <div className="mt-6 flex flex-wrap justify-center gap-3">
         <Link
