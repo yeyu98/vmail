@@ -11,6 +11,7 @@ import {
 } from "../../../database/dao";
 import { failure } from "../../../guard";
 import { DEFAULT_MAX_ACTIVE_MAILBOXES, positive } from "../../../limits";
+import { allocateMailboxAddress } from "../../../mailbox-naming";
 type Variables = { apiKey: { id: string; userId: string; rateLimit: number } };
 const router = new Hono<{ Bindings: Env; Variables: Variables }>();
 const input = z.object({
@@ -44,10 +45,15 @@ router.post("/", async (c) => {
   const domain = body.domain ?? domains[0];
   if (!domain || !domains.includes(domain))
     return failure("VALIDATION_ERROR", "Invalid domain", 400);
-  const address =
-    (body.localPart ?? crypto.randomUUID().replaceAll("-", "").slice(0, 16)) +
-    "@" +
-    domain;
+  const address = body.localPart
+    ? `${body.localPart}@${domain}`
+    : await allocateMailboxAddress(getD1DB(c.env.DB), domain);
+  if (!address)
+    return failure(
+      "SERVICE_UNAVAILABLE",
+      "Unable to allocate a mailbox address, please retry",
+      503,
+    );
   const now = new Date(),
     expiresAt = new Date(now.getTime() + body.expiresIn * 1000);
   const ledger = c.env.ACCESS.getByName("mailbox:" + address);

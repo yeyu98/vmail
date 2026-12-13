@@ -4,6 +4,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { emails, mailboxes } from './database/schema';
 import { getSessionCookie } from 'better-auth/cookies';
 import { authReady, createAuth, oauthComplete, passwordLoginConfigured } from './auth';
+import { allocateMailboxAddress } from './mailbox-naming';
 import accountRoutes from './account-routes';
 import { edgeGuard, reserveGlobal, failure, globalBudget } from './guard';
 import { positive, GLOBAL_SHARDS, DEFAULT_MAX_ACTIVE_MAILBOXES } from './limits';
@@ -331,7 +332,9 @@ api.post('/verify', turnstile, async (c) => {
     }
     mailbox = restore;
   } else {
-    mailbox = `${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}@${domain}`;
+    // 仿真人命名，避免一眼识别为临时邮箱
+    mailbox = (await allocateMailboxAddress(getD1DB(c.env.DB), domain)) ?? '';
+    if (!mailbox) return c.json({ code: 'MAILBOX_UNAVAILABLE', message: 'Unable to allocate a mailbox address, please retry' }, 503);
   }
 
   if (!c.env.MAILBOX_TOKEN_SECRET) return failure('SERVICE_UNAVAILABLE', 'Mailbox authorization is not configured', 503);
