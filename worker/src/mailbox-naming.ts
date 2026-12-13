@@ -44,45 +44,48 @@ function sanitize(part: string): string {
   return part.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
-// 数字后缀：约 70% 带数字（两位数字或年份样式），30% 纯名
-function applySuffix(base: string, force = false): string {
-  const roll = randomByte();
-  if (!force && roll < 77) return base;
-  return (
-    base +
-    (roll % 2 === 0
-      ? String((randomByte() % 90) + 10)
-      : String(1985 + (randomByte() % 21)))
-  );
+function digits(n: number): string {
+  const buf = new Uint8Array(n);
+  crypto.getRandomValues(buf);
+  let s = "";
+  for (const b of buf) s += String(b % 10);
+  return s;
 }
 
-// 西方名：faker 大数据集，点号 / 连写 / 首字母缩写 / 单名
+// 参考主流厂商与真实用户习惯：本地部分总长控制在 11~15 字符
+const MAX_LOCAL_PART = 15;
+const MIN_LOCAL_PART = 11;
+
+// 数字后缀：每次必带，长度随名字剩余预算伸缩并保证总长达到下限；预算充足时 40% 用“年份+尾数”（如 1992832）
+function applySuffix(base: string): string {
+  const budget = Math.max(2, MAX_LOCAL_PART - base.length);
+  const minLen = Math.max(2, Math.min(budget, MIN_LOCAL_PART - base.length));
+  const roll = randomByte();
+  if (roll < 102 && budget >= 8) {
+    const afterYear = Math.min(
+      budget - 4,
+      Math.max(minLen - 4, 2 + (randomByte() % 3)),
+    );
+    return base + String(1985 + (randomByte() % 21)) + digits(afterYear);
+  }
+  return base + digits(Math.max(Math.min(2 + (randomByte() % 7), budget), minLen));
+}
+
+// 西方名：faker 大数据集，单名或“名+姓首字母”，保持短形（不带点号）
 function westernLocalPart(): string {
   const first = sanitize(faker.person.firstName());
-  const last = sanitize(faker.person.lastName());
-  if (!first || !last) return pinyinLocalPart();
-  const style = pick(["dot", "plain", "initial", "firstonly"] as const);
-  const base =
-    style === "dot"
-      ? `${first}.${last}`
-      : style === "plain"
-        ? `${first}${last}`
-        : style === "initial"
-          ? `${first}.${last.slice(0, 1)}`
-          : first;
-  return applySuffix(base, style === "firstonly");
+  const last = sanitize(faker.person.lastName()).slice(0, 1);
+  if (!first) return pinyinLocalPart();
+  const base = randomByte() < 160 ? first : `${first}${last}`;
+  return applySuffix(base);
 }
 
-// 拼音中文名：姓 + 1-2 个名音节，点号或连写
+// 拼音中文名：姓 + 1 个名音节，或姓 + 名首字母（如 zhouy）
 function pinyinLocalPart(): string {
   const surname = pick(PINYIN_SURNAMES);
-  const given =
-    randomByte() < 140
-      ? pick(GIVEN_SYLLABLES)
-      : pick(GIVEN_SYLLABLES) + pick(GIVEN_SYLLABLES);
-  const base =
-    randomByte() < 128 ? `${surname}.${given}` : `${surname}${given}`;
-  return applySuffix(base);
+  const syllable = pick(GIVEN_SYLLABLES);
+  const given = randomByte() < 160 ? syllable : syllable.slice(0, 1);
+  return applySuffix(`${surname}${given}`);
 }
 
 export function generateMailboxLocalPart(): string {

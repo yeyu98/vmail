@@ -8,14 +8,13 @@ describe("generateMailboxLocalPart", () => {
     }
   });
 
-  it("produces both dotted and joined forms", () => {
+  it("never contains a dot separator", () => {
     const seen = new Set<string>();
     for (let i = 0; i < 200; i++) seen.add(generateMailboxLocalPart());
-    expect([...seen].some((s) => s.includes("."))).toBe(true);
-    expect([...seen].some((s) => !s.includes("."))).toBe(true);
+    expect([...seen].some((s) => s.includes("."))).toBe(false);
   });
 
-  it("mostly carries a numeric suffix and stays diverse", () => {
+  it("always carries a numeric suffix and stays diverse", () => {
     const seen = new Set<string>();
     let withDigits = 0;
     for (let i = 0; i < 200; i++) {
@@ -23,8 +22,15 @@ describe("generateMailboxLocalPart", () => {
       seen.add(value);
       if (/\d/.test(value)) withDigits++;
     }
-    // 拼音与英文各半 + 70% 数字后缀
-    expect(withDigits).toBeGreaterThan(100);
+    // 拼音与英文各半，每次必带数字
+    expect(withDigits).toBe(200);
     expect(seen.size).toBeGreaterThan(50);
+  });
+
+  it("keeps the local part between 11 and 15 characters", () => {
+    for (let i = 0; i < 200; i++) {
+      expect(generateMailboxLocalPart().length).toBeGreaterThanOrEqual(11);
+      expect(generateMailboxLocalPart().length).toBeLessThanOrEqual(15);
+    }
   });
 });
