@@ -114,19 +114,6 @@ export function Header() {
             ))}
           </select>
           <AccountButton />
-          <a
-            className="public-github-star"
-            href="https://github.com/oiov/vmail"
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={
-              zh ? "在 GitHub 上为 Vmail 点 Star" : "Star Vmail on GitHub"
-            }
-            title="Star on GitHub"
-          >
-            <img src="/brand/github.svg" width="18" height="18" alt="" />
-            <span>Star</span>
-          </a>
         </div>
       </div>
     </header>
