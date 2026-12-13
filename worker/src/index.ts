@@ -305,7 +305,7 @@ const mailboxAuth: import('hono').MiddlewareHandler<{ Bindings: Env; Variables: 
 // feat: 新增一个专门用于人机验证的接口。
 // 前端应在生成邮箱地址前先调用此接口。
 api.post('/verify', turnstile, async (c) => {
-  const body = c.get('parsedBody') as { domain?: string };
+  const body = c.get('parsedBody') as { domain?: string; address?: string };
   const domain = body?.domain?.trim().toLowerCase();
   if (!domain || !isAllowedMailboxAddress(`mailbox@${domain}`, c.env.EMAIL_DOMAIN)) {
     return c.json({
@@ -313,7 +313,26 @@ api.post('/verify', turnstile, async (c) => {
       message: 'Mailbox domain is not configured',
     }, 400);
   }
-  const mailbox = `${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}@${domain}`;
+  // 恢复历史邮箱：仅允许已过期且无主的地址，防止冒领他人的活跃邮箱
+  const restore = typeof body.address === 'string' ? body.address.trim().toLowerCase() : '';
+  let mailbox: string;
+  if (restore) {
+    if (
+      !/^[a-z0-9][a-z0-9._-]{0,63}@[^@\s]+$/.test(restore) ||
+      !isAllowedMailboxAddress(restore, c.env.EMAIL_DOMAIN)
+    ) {
+      return c.json({ code: 'INVALID_ADDRESS', message: 'Invalid mailbox address' }, 400);
+    }
+    const box = (await getD1DB(c.env.DB).select({ userId: mailboxes.userId, expiresAt: mailboxes.expiresAt }).from(mailboxes).where(eq(mailboxes.address, restore)).limit(1))[0];
+    // 历史数据存在秒/毫秒两种存储，归一化为毫秒再比较
+    const boxExpiresMs = box?.expiresAt ? (box.expiresAt.getTime() < 1e12 ? box.expiresAt.getTime() * 1000 : box.expiresAt.getTime()) : 0;
+    if (box && (box.userId || boxExpiresMs > Date.now())) {
+      return c.json({ code: 'MAILBOX_UNAVAILABLE', message: 'Mailbox is still active or owned by an account' }, 409);
+    }
+    mailbox = restore;
+  } else {
+    mailbox = `${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}@${domain}`;
+  }
 
   if (!c.env.MAILBOX_TOKEN_SECRET) return failure('SERVICE_UNAVAILABLE', 'Mailbox authorization is not configured', 503);
   const ip = c.req.header('CF-Connecting-IP') ?? 'local';
@@ -329,8 +348,23 @@ api.post('/verify', turnstile, async (c) => {
     const createQuota = await userLedger.consume([{ key: 'create-day', seconds: 86400, max: positive(c.env.MAILBOX_DAILY_LIMIT, 20) }]);
     if (!createQuota.allowed || !await userLedger.reserveMailbox(mailbox, Date.now() + 86400_000, positive(c.env.MAX_ACTIVE_MAILBOXES, DEFAULT_MAX_ACTIVE_MAILBOXES))) return failure('MAILBOX_LIMIT', 'Mailbox creation limit reached', 429);
   }
-  await c.env.ACCESS.getByName('mailbox:' + mailbox).activateMailbox(Date.now() + 86400_000, false, owner);
-  await getD1DB(c.env.DB).insert(mailboxes).values({ id: crypto.randomUUID(), address: mailbox, domain, apiKeyId: 'web', userId: owner || null, expiresAt: new Date(Date.now() + 86400_000), createdAt: new Date(), updatedAt: new Date() });
+  const now = Date.now();
+  await c.env.ACCESS.getByName('mailbox:' + mailbox).activateMailbox(now + 86400_000, false, owner);
+  if (restore) {
+    // 重建：清掉可能残留的旧邮件；条件更新防止并发下冒领活跃邮箱（列按秒存储）
+    await getD1DB(c.env.DB).delete(emails).where(eq(emails.messageTo, mailbox));
+    const saved = await c.env.DB.prepare(
+      "INSERT INTO mailboxes (id,address,domain,api_key_id,user_id,expires_at,created_at,updated_at) VALUES (?,?,?,'web',?,?,?,?) " +
+        "ON CONFLICT(address) DO UPDATE SET api_key_id='web', user_id=excluded.user_id, expires_at=excluded.expires_at, updated_at=excluded.updated_at " +
+        "WHERE mailboxes.user_id IS NULL OR mailboxes.user_id='' OR mailboxes.user_id=excluded.user_id " +
+        "OR (mailboxes.expires_at IS NOT NULL AND mailboxes.expires_at <= ?) RETURNING id",
+    )
+      .bind(crypto.randomUUID(), mailbox, domain, owner || null, Math.floor((now + 86400_000) / 1000), Math.floor(now / 1000), Math.floor(now / 1000), Math.floor(now / 1000))
+      .first<{ id: string }>();
+    if (!saved) return c.json({ code: 'MAILBOX_UNAVAILABLE', message: 'Mailbox is still active or owned by an account' }, 409);
+  } else {
+    await getD1DB(c.env.DB).insert(mailboxes).values({ id: crypto.randomUUID(), address: mailbox, domain, apiKeyId: 'web', userId: owner || null, expiresAt: new Date(now + 86400_000), createdAt: new Date(now), updatedAt: new Date(now) });
+  }
   await recordMailboxUsage(c.env, owner, mailbox, 'mailboxes_created');
   const mailboxToken = await createMailboxToken(mailbox, c.env.MAILBOX_TOKEN_SECRET, Date.now(), getMailboxTokenTtlSeconds());
 
@@ -729,6 +763,10 @@ export default {
       if (env.SUSPEND_DATABASE_ACCESS === 'true') return;
       await env.DB.prepare('DELETE FROM outbound_logs WHERE id IN (SELECT id FROM outbound_logs WHERE created_at < ? ORDER BY created_at LIMIT 5000)').bind(Date.now() - 30 * 86400_000).run();
       await env.DB.prepare('DELETE FROM api_request_logs WHERE id IN (SELECT id FROM api_request_logs WHERE created_at < ? ORDER BY created_at LIMIT 5000)').bind(Date.now() - 7 * 86400_000).run();
+      // 邮箱历史滚动清理：删除过期超过 30 天的邮箱行（expires_at 历史上存在秒/毫秒两种存储，按数量级区分）
+      await env.DB.prepare(
+        "DELETE FROM mailboxes WHERE id IN (SELECT id FROM mailboxes WHERE expires_at IS NOT NULL AND CASE WHEN expires_at > 10000000000 THEN expires_at < ? ELSE expires_at < ? END ORDER BY expires_at LIMIT 5000)",
+      ).bind(Date.now() - 30 * 86400_000, Math.floor((Date.now() - 30 * 86400_000) / 1000)).run();
       // 修复：将清理时间从1小时修改为24小时（1天）
       const oneDayAgo = new Date(Date.now() - 1000 * 60 * 60 * 24);
       await deleteExpiredEmails(db, oneDayAgo);

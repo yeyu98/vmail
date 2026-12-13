@@ -19,7 +19,10 @@ import {
   loginByPassword,
   refreshMailboxToken,
   verifyTurnstile,
+  fetchMailboxHistory,
+  restoreMailbox,
 } from "../services/api.ts";
+import { useAccount } from "../components/Account.tsx";
 import { useConfig } from "../hooks/useConfig.ts";
 // feat: 导入加密函数
 
@@ -50,8 +53,10 @@ import { SEO_LOCALES, type SeoLocaleConfig } from "../../../shared/seo";
 
 export function Home({ locale = SEO_LOCALES[0] }: { locale?: SeoLocaleConfig }) {
   const config = useConfig();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const zh = i18n.language.startsWith("zh");
   const queryClient = useQueryClient();
+  const { data: account } = useAccount();
 
   // 状态管理
   const [address, setAddress] = useState<string | undefined>(() =>
@@ -81,6 +86,7 @@ export function Home({ locale = SEO_LOCALES[0] }: { locale?: SeoLocaleConfig }) 
   ); // feat: 新增状态，用于存储当前选中的域名
   const [showEmailModal, setShowEmailModal] = useState(false); // feat: 新增状态，用于控制邮件详情模态框的显示
   const [showPromoModal, setShowPromoModal] = useState(false);
+  const [showHistoryModal, setShowHistoryModal] = useState(false); // 历史邮箱弹框
 
   // feat: 初始化密码模态框
   const { PasswordModal, setShowPasswordModal } = usePasswordModal();
@@ -131,6 +137,42 @@ export function Home({ locale = SEO_LOCALES[0] }: { locale?: SeoLocaleConfig }) 
     refetchOnWindowFocus: true,
     retry: false,
   });
+
+  // 邮箱历史：数据库记录的最近 30 天创建记录（登录后）
+  const { data: history = [], refetch: refetchHistory } = useQuery({
+    queryKey: ["mailbox-history", account?.id],
+    queryFn: fetchMailboxHistory,
+    enabled: !!account,
+    staleTime: 30_000,
+    retry: false,
+  });
+
+  // 恢复历史邮箱：有效则补签凭证，过期则同地址重建
+  const handleRestoreHistory = async (entryAddress: string) => {
+    try {
+      const data = await restoreMailbox(entryAddress);
+      const now = Date.now();
+      const expires =
+        data.expiresAt && data.expiresAt > now
+          ? data.expiresAt
+          : now + 24 * 60 * 60 * 1000;
+      Cookies.set("userMailbox", data.address, { expires: 1 });
+      Cookies.set("emailExpiry", expires.toString(), { expires: 1 });
+      if (data.mailboxToken) {
+        Cookies.set("mailboxToken", data.mailboxToken, { expires: 1 });
+        setMailboxToken(data.mailboxToken);
+      }
+      setAddress(data.address);
+      setExpiryTimestamp(expires);
+      setHasReceivedEmail(false);
+      setSelectedEmail(null);
+      trackEvent("mailbox_restored", { locale: locale.i18nCode });
+      setShowHistoryModal(false);
+      toast.success(zh ? "邮箱已恢复" : "Mailbox restored");
+    } catch (error: any) {
+      toast.error(`${t("Login failed")}: ${error?.message ?? ""}`);
+    }
+  };
 
   useEffect(() => {
     if (!mailboxMeta) {
@@ -266,6 +308,7 @@ export function Home({ locale = SEO_LOCALES[0] }: { locale?: SeoLocaleConfig }) 
       setExpiryTimestamp(expires); // 更新状态
       setHasReceivedEmail(false); // 重置接收邮件状态
       trackEvent("mailbox_created", { domain: selectedDomain, locale: locale.i18nCode });
+      if (account) void refetchHistory();
       toast.success(t("Email created successfully")); // feat: 使用全局 toast 提示
     } catch (error) {
       toast.error(t("Failed to verify captcha"));
@@ -618,6 +661,73 @@ export function Home({ locale = SEO_LOCALES[0] }: { locale?: SeoLocaleConfig }) 
               {t("Have a password? Login.")}
             </p>
           </div>
+        )}
+
+        {/* 历史邮箱入口：弹框展示登录账户最近 30 天的创建记录 */}
+        {account && history.length > 0 && (
+          <>
+            <button
+              type="button"
+              onClick={() => setShowHistoryModal(true)}
+              className="w-full md:max-w-[350px] rounded-md border border-cyan-50/20 bg-white/5 px-3 py-2 text-left text-sm text-zinc-200 hover:border-cyan-400/40">
+              {zh ? "历史邮箱" : "History"}
+              <span className="ml-1.5 text-zinc-500">({history.length})</span>
+            </button>
+            <InfoModal
+              showModal={showHistoryModal}
+              setShowModal={setShowHistoryModal}
+              title={zh ? "历史邮箱" : "Mailbox history"}>
+              <ul className="flex flex-col gap-1.5">
+                {history.map((entry) => {
+                  const active = (entry.expiresAt ?? 0) > Date.now();
+                  return (
+                    <li
+                      key={entry.address}
+                      className="flex items-center gap-2 rounded-md bg-white/5 border border-cyan-50/10 px-3 py-2">
+                      <div className="min-w-0 flex-1">
+                        <span className="block truncate text-sm text-zinc-100">
+                          {entry.address}
+                        </span>
+                        <span className="block text-xs text-zinc-400">
+                          {zh ? "创建于 " : "Created "}
+                          {new Date(entry.createdAt).toLocaleString(
+                            zh ? "zh-CN" : "en-US",
+                            {
+                              month: "numeric",
+                              day: "numeric",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            },
+                          )}
+                          <span
+                            className={
+                              active ? "text-emerald-400" : "text-zinc-500"
+                            }>
+                            {active
+                              ? zh
+                                ? " · 有效"
+                                : " · active"
+                              : zh
+                                ? " · 已过期"
+                                : " · expired"}
+                          </span>
+                        </span>
+                      </div>
+                      <CopyButton text={entry.address} className="p-1" />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleRestoreHistory(entry.address)
+                        }
+                        className="shrink-0 rounded-md bg-cyan-600 px-3 py-1.5 text-sm font-medium text-white hover:opacity-90">
+                        {zh ? "恢复" : "Restore"}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </InfoModal>
+          </>
         )}
       </div>
 

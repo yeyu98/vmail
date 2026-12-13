@@ -174,3 +174,34 @@ export async function unlockSite(
 
   return response.json();
 }
+
+// 邮箱历史记录（数据库侧，登录账户最近 30 天创建记录）
+export interface MailboxHistoryEntry {
+  address: string;
+  createdAt: number;
+  expiresAt: number | null;
+}
+
+export async function fetchMailboxHistory(): Promise<MailboxHistoryEntry[]> {
+  const response = await fetch("/api/account/mailbox-history");
+  if (!response.ok) throw new Error("Failed to load mailbox history");
+  return (await response.json()).history;
+}
+
+export async function restoreMailbox(address: string): Promise<{
+  address: string;
+  mailboxToken: string;
+  expiresAt: number;
+}> {
+  const response = await fetch("/api/account/mailbox-history/restore", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ address }),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok)
+    throw new Error(
+      data?.error?.message ?? data?.message ?? "Failed to restore mailbox",
+    );
+  return data;
+}

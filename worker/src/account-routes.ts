@@ -12,7 +12,8 @@ import {
   findMailboxMessage,
   deleteMailboxMessage,
 } from "./database/dao";
-import { MAX_API_KEYS, positive } from "./limits";
+import { MAX_API_KEYS, positive, DEFAULT_MAX_ACTIVE_MAILBOXES } from "./limits";
+import { createMailboxToken, isAllowedMailboxAddress } from "./sender";
 import { z } from "zod";
 import { recoverMailbox } from "./mailbox-recovery";
 import { adminOverview } from "./admin-overview";
@@ -125,6 +126,123 @@ routes.get("/mailboxes", async (c) => {
   return c.json({
     mailboxes: result.results.slice(0, 50),
     nextCursor: result.results.length > 50 ? result.results[49].id : null,
+  });
+});
+
+// 邮箱历史：最近 30 天创建记录，滚动窗口（更早的由定时任务物理删除；列按秒存储）
+routes.get("/mailbox-history", async (c) => {
+  const result = await c.env.DB.prepare(
+    "SELECT address, created_at, expires_at FROM mailboxes WHERE user_id=? AND created_at>=? ORDER BY created_at DESC LIMIT 20",
+  )
+    .bind(c.get("account").id, Math.floor((Date.now() - 30 * 86400_000) / 1000))
+    .all<{ address: string; created_at: number; expires_at: number | null }>();
+  // 历史数据存在秒/毫秒两种时间存储，统一归一化为毫秒
+  const ms = (v: number | null) => (v ? (v < 1e12 ? v * 1000 : v) : null);
+  return c.json({
+    history: result.results.map((row) => ({
+      address: row.address,
+      createdAt: ms(row.created_at) ?? 0,
+      expiresAt: ms(row.expires_at),
+    })),
+  });
+});
+
+// 恢复历史邮箱：仍有效且属于本人则补签访问凭证；已过期则重建同地址并归属当前账户
+routes.post("/mailbox-history/restore", async (c) => {
+  const parsed = z
+    .object({ address: z.string().min(3).max(254) })
+    .safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success)
+    return failure("VALIDATION_ERROR", "Invalid address", 400);
+  const userId = c.get("account").id;
+  const address = parsed.data.address.trim().toLowerCase();
+  if (
+    !/^[a-z0-9][a-z0-9._-]{0,63}@[^@\s]+$/.test(address) ||
+    !isAllowedMailboxAddress(address, c.env.EMAIL_DOMAIN)
+  )
+    return failure("INVALID_ADDRESS", "Invalid mailbox address", 400);
+  if (!c.env.MAILBOX_TOKEN_SECRET)
+    return failure(
+      "SERVICE_UNAVAILABLE",
+      "Mailbox authorization is not configured",
+      503,
+    );
+  const ledger = c.env.ACCESS.getByName("mailbox:" + address);
+  const state = await ledger.mailboxState();
+  if (state.expiresAt > Date.now() && state.owner === userId) {
+    return c.json({
+      address,
+      mailboxToken: await createMailboxToken(
+        address,
+        c.env.MAILBOX_TOKEN_SECRET,
+        Date.now(),
+        24 * 60 * 60,
+      ),
+      expiresAt: state.expiresAt,
+    });
+  }
+  if (state.owner && state.owner !== userId)
+    return failure(
+      "OWNERSHIP_CONFLICT",
+      "Mailbox belongs to another account",
+      409,
+    );
+  const box = await c.env.DB.prepare(
+    "SELECT user_id FROM mailboxes WHERE address=?",
+  )
+    .bind(address)
+    .first<{ user_id: string | null }>();
+  if (box?.user_id && box.user_id !== userId)
+    return failure(
+      "OWNERSHIP_CONFLICT",
+      "Mailbox belongs to another account",
+      409,
+    );
+  const now = Date.now();
+  const expiresAt = now + 24 * 60 * 60 * 1000;
+  if (
+    !(await c.env.ACCESS.getByName("user:" + userId).reserveMailbox(
+      address,
+      expiresAt,
+      positive(c.env.MAX_ACTIVE_MAILBOXES, DEFAULT_MAX_ACTIVE_MAILBOXES),
+    ))
+  )
+    return failure("MAILBOX_LIMIT", "Mailbox creation limit reached", 429);
+  // 重建：清掉可能残留的旧邮件；条件更新防止并发下冒领
+  await c.env.DB.prepare("DELETE FROM emails WHERE message_to=?")
+    .bind(address)
+    .run();
+  const saved = await c.env.DB.prepare(
+    "INSERT INTO mailboxes (id,address,domain,api_key_id,user_id,expires_at,created_at,updated_at) VALUES (?,?,?,'recovery',?,?,?,?) " +
+      "ON CONFLICT(address) DO UPDATE SET user_id=excluded.user_id, expires_at=excluded.expires_at, updated_at=excluded.updated_at " +
+      "WHERE mailboxes.user_id IS NULL OR mailboxes.user_id='' OR mailboxes.user_id=excluded.user_id RETURNING id",
+  )
+    .bind(
+      crypto.randomUUID(),
+      address,
+      address.split("@")[1],
+      userId,
+      Math.floor(expiresAt / 1000),
+      Math.floor(now / 1000),
+      Math.floor(now / 1000),
+    )
+    .first<{ id: string }>();
+  if (!saved)
+    return failure(
+      "OWNERSHIP_CONFLICT",
+      "Mailbox belongs to another account",
+      409,
+    );
+  await ledger.activateMailbox(expiresAt, false, userId);
+  return c.json({
+    address,
+    mailboxToken: await createMailboxToken(
+      address,
+      c.env.MAILBOX_TOKEN_SECRET,
+      Date.now(),
+      24 * 60 * 60,
+    ),
+    expiresAt,
   });
 });
 // Recovery authenticates by account ownership, not by the expired mailbox token.
