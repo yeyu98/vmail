@@ -1,6 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Turnstile } from "@marsidev/react-turnstile";
 import { useTranslation } from "react-i18next";
 import Cookies from "js-cookie";
 import { Link } from "react-router-dom";
@@ -78,7 +77,6 @@ export function Home({ locale = SEO_LOCALES[0] }: { locale?: SeoLocaleConfig }) 
       return expiry ? parseInt(expiry, 10) : undefined;
     },
   );
-  const [turnstileToken, setTurnstileToken] = useState<string>("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectedEmail, setSelectedEmail] = useState<Email | null>(null); // 新增状态，用于存储当前选中的邮件
   const [selectedDomain, setSelectedDomain] = useState<string>(
@@ -280,18 +278,8 @@ export function Home({ locale = SEO_LOCALES[0] }: { locale?: SeoLocaleConfig }) 
 
   // 创建新邮箱地址的处理函数
   const handleCreateAddress = async () => {
-    const requireTurnstile = config.turnstileEnabled;
-
-    if (requireTurnstile && !turnstileToken) {
-      toast.error(t("No captcha response"));
-      return;
-    }
-
     try {
-      const authorization = await verifyTurnstile(
-        selectedDomain,
-        requireTurnstile ? turnstileToken : undefined,
-      );
+      const authorization = await verifyTurnstile(selectedDomain);
       const mailbox = authorization.mailbox;
       // feat: 计算并存储过期时间戳 (当前时间 + 24小时)
       const now = Date.now();
@@ -635,22 +623,8 @@ export function Home({ locale = SEO_LOCALES[0] }: { locale?: SeoLocaleConfig }) 
                 ))}
               </select>
             </div>
-            {config.turnstileEnabled && (
-              <div className="text-sm relative mb-4">
-                <div className="mb-3 font-semibold">{t("Validater")}</div>
-                <div className="[&_iframe]:!w-full h-[65px] max-w-full bg-gray-700">
-                  <Turnstile
-                    className="w-full border border-cyan-50/20"
-                    siteKey={config.turnstileKey}
-                    onSuccess={setTurnstileToken}
-                    options={{ theme: "dark", size: "flexible" }}
-                  />
-                </div>
-              </div>
-            )}
             <button
               onClick={handleCreateAddress}
-              disabled={config.turnstileEnabled && !turnstileToken}
               className="py-2.5 rounded-md w-full bg-cyan-600 hover:opacity-90 disabled:cursor-not-allowed disabled:bg-zinc-500">
               {t("Create temporary email")}
             </button>

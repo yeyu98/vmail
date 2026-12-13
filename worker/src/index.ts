@@ -219,10 +219,8 @@ function buildPublicConfig(env: Env): PublicAppConfig {
   };
 }
 
-// fix: 增强请求体验证逻辑。
-// 此前的实现方式在请求体解析失败时会静默处理，导致后续处理流程因缺少数据而返回一个模糊的400错误。
-// 新的实现方式会严格校验请求体，如果解析为JSON失败（例如请求体为空或格式错误），将立即返回一个明确的400错误，从而阻止无效请求继续执行。
-const turnstile: import('hono').MiddlewareHandler<{ Bindings: Env; Variables: AppVariables }> = async (c, next) => {
+// 解析 JSON 请求体供下游处理器使用（人机校验已移除）
+const parseBody: import('hono').MiddlewareHandler<{ Bindings: Env; Variables: AppVariables }> = async (c, next) => {
   let body: any;
   try {
     const rawBody = await c.req.text();
@@ -235,42 +233,6 @@ const turnstile: import('hono').MiddlewareHandler<{ Bindings: Env; Variables: Ap
 
   // 将解析后的 body 存入上下文，以便下游处理器直接使用，避免重复解析。
   c.set('parsedBody', body);
-
-  if (!isTurnstileEnabled(c.env)) {
-    await next();
-    return;
-  }
-
-  const token = body.token || c.req.header('cf-turnstile-token');
-  const ip = c.req.header('CF-Connecting-IP');
-
-  if (!token) {
-    return c.json({ message: '缺少 turnstile token' }, 400);
-  }
-
-  // fix: 切换到 application/x-www-form-urlencoded 格式来发送验证请求。
-  // 这可以提高兼容性，并可能解决由 FormData 编码引起的边界问题。
-  const params = new URLSearchParams();
-  params.append('secret', c.env.TURNSTILE_SECRET);
-  params.append('response', token);
-  if (ip) {
-    params.append('remoteip', ip);
-  }
-
-  const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-    body: params.toString(),
-  });
-
-  const data = await res.json<{ success: boolean; 'error-codes'?: string[] }>();
-  if (!data.success) {
-    // feat: 增加详细的错误日志，方便调试
-    console.error("Turnstile 验证失败:", data['error-codes']);
-    return c.json({ message: 'token 无效' }, 400);
-  }
 
   await next();
 };
@@ -305,7 +267,7 @@ const mailboxAuth: import('hono').MiddlewareHandler<{ Bindings: Env; Variables: 
 
 // feat: 新增一个专门用于人机验证的接口。
 // 前端应在生成邮箱地址前先调用此接口。
-api.post('/verify', turnstile, async (c) => {
+api.post('/verify', parseBody, async (c) => {
   const body = c.get('parsedBody') as { domain?: string; address?: string };
   const domain = body?.domain?.trim().toLowerCase();
   if (!domain || !isAllowedMailboxAddress(`mailbox@${domain}`, c.env.EMAIL_DOMAIN)) {
@@ -338,9 +300,6 @@ api.post('/verify', turnstile, async (c) => {
   }
 
   if (!c.env.MAILBOX_TOKEN_SECRET) return failure('SERVICE_UNAVAILABLE', 'Mailbox authorization is not configured', 503);
-  const ip = c.req.header('CF-Connecting-IP') ?? 'local';
-  const allowed = await c.env.ACCESS.getByName('web-ip:' + ip).consume([{ key: 'create', max: 20, seconds: 86400 }]);
-  if (!allowed.allowed) return failure('QUOTA_EXCEEDED', 'Mailbox creation limit reached', 429, allowed.retryAfter);
   // If signed in, attribute browser mailbox activity to the same account.
   const account = authReady(c.env) ? await createAuth(c.env).api.getSession({ headers: c.req.raw.headers }) : null;
   if (!account && getSessionCookie(c.req.raw)) return failure('UNAUTHORIZED', 'Session expired or revoked; sign in again', 401);
