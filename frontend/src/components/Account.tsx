@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
@@ -49,7 +49,11 @@ export function LoginDialog({
   const config = useConfig(),
     dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(""),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [email, setEmail] = useState(""),
+    [password, setPassword] = useState("");
+  const showOAuth = config.oauthEnabled ?? true,
+    showPassword = Boolean(config.passwordLoginEnabled);
   useEffect(() => {
     if (!open) return;
     const node = dialog.current;
@@ -95,6 +99,29 @@ export function LoginDialog({
       setBusy("");
     }
   };
+  const passwordSignIn = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy("password");
+    setError("");
+    try {
+      const response = await fetch("/api/password-login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new Error(
+          data?.message ??
+            (zh ? "邮箱或密码错误" : "Invalid email or password"),
+        );
+      }
+      window.location.assign("/dashboard");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Sign-in failed");
+      setBusy("");
+    }
+  };
   return (
     <dialog
       ref={dialog}
@@ -125,35 +152,75 @@ export function LoginDialog({
             ? "管理 API Key、邮箱和账户信息。每个账号最多 3 个免费 Key，共享使用额度。"
             : "Create free API keys and connect email to your app. Up to 3 keys per account, with shared usage limits."}
         </p>
-        <div className="space-y-3">
-          {(["github", "google"] as const).map((provider) => (
+        {showOAuth && (
+          <div className="space-y-3">
+            {(["github", "google"] as const).map((provider) => (
+              <button
+                type="button"
+                key={provider}
+                disabled={!!busy || !config.authEnabled}
+                onClick={() => void signIn(provider)}
+                className="flex w-full items-center justify-center gap-3 rounded-lg border border-zinc-600 bg-zinc-800 px-4 py-3.5 font-medium hover:border-zinc-400 hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <img
+                  src={
+                    provider === "github"
+                      ? "/brand/github.svg"
+                      : "/brand/google.png"
+                  }
+                  alt=""
+                  aria-hidden="true"
+                  className="h-5 w-5 shrink-0 object-contain"
+                />
+                {busy === provider
+                  ? zh
+                    ? "正在跳转…"
+                    : "Redirecting…"
+                  : (zh ? "使用 " : "Continue with ") +
+                    (provider === "github" ? "GitHub" : "Google") +
+                    (zh ? " 登录" : "")}
+              </button>
+            ))}
+          </div>
+        )}
+        {showOAuth && showPassword && (
+          <div className="my-5 h-px bg-zinc-700" aria-hidden="true" />
+        )}
+        {showPassword && (
+          <form className="space-y-3" onSubmit={passwordSignIn}>
+            <input
+              type="text"
+              required
+              autoComplete="username"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder={zh ? "账号" : "Account"}
+              className="w-full rounded-lg border border-zinc-600 bg-zinc-800 px-4 py-3 text-white placeholder:text-zinc-500 focus:border-cyan-400 focus:outline-none"
+            />
+            <input
+              type="password"
+              required
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder={zh ? "密码" : "Password"}
+              className="w-full rounded-lg border border-zinc-600 bg-zinc-800 px-4 py-3 text-white placeholder:text-zinc-500 focus:border-cyan-400 focus:outline-none"
+            />
             <button
-              type="button"
-              key={provider}
+              type="submit"
               disabled={!!busy || !config.authEnabled}
-              onClick={() => void signIn(provider)}
-              className="flex w-full items-center justify-center gap-3 rounded-lg border border-zinc-600 bg-zinc-800 px-4 py-3.5 font-medium hover:border-zinc-400 hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="w-full rounded-lg border border-cyan-400/40 bg-cyan-400/10 px-4 py-3.5 font-medium text-cyan-300 hover:border-cyan-400 hover:bg-cyan-400/20 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <img
-                src={
-                  provider === "github"
-                    ? "/brand/github.svg"
-                    : "/brand/google.png"
-                }
-                alt=""
-                aria-hidden="true"
-                className="h-5 w-5 shrink-0 object-contain"
-              />
-              {busy === provider
+              {busy === "password"
                 ? zh
-                  ? "正在跳转…"
-                  : "Redirecting…"
-                : (zh ? "使用 " : "Continue with ") +
-                  (provider === "github" ? "GitHub" : "Google") +
-                  (zh ? " 登录" : "")}
+                  ? "正在登录…"
+                  : "Signing in…"
+                : zh
+                  ? "登录"
+                  : "Sign in"}
             </button>
-          ))}
-        </div>
+          </form>
+        )}
         {!config.authEnabled && (
           <p role="status" className="mt-4 text-sm text-amber-300">
             {zh

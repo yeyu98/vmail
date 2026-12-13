@@ -16,6 +16,8 @@ const secrets = [
   "RESEND_API_KEY",
   "MAILCHANNELS_API_KEY",
   "ADMIN_EMAILS",
+  "STATIC_ADMIN_EMAIL",
+  "STATIC_ADMIN_PASSWORD",
 ];
 const optional = [
   "TURNSTILE_KEY",
@@ -97,6 +99,24 @@ if (!env.ADMIN_EMAILS)
   console.warn(
     "No bootstrap administrator configured. Set ADMIN_EMAILS to your verified OAuth email. New users are ordinary users.",
   );
+if (env.STATIC_ADMIN_EMAIL || env.STATIC_ADMIN_PASSWORD) {
+  if (!(env.STATIC_ADMIN_EMAIL && env.STATIC_ADMIN_PASSWORD)) {
+    console.error("Set both STATIC_ADMIN_EMAIL and STATIC_ADMIN_PASSWORD.");
+    process.exit(1);
+  }
+  if (env.STATIC_ADMIN_PASSWORD.length < 8)
+    console.warn(
+      "STATIC_ADMIN_PASSWORD is weak; use a long random value in production.",
+    );
+  const admins = (env.ADMIN_EMAILS ?? "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  if (!admins.includes(env.STATIC_ADMIN_EMAIL.trim().toLowerCase()))
+    console.warn(
+      "STATIC_ADMIN_EMAIL is not listed in ADMIN_EMAILS; password sign-in will create a non-admin user.",
+    );
+}
 if (!enabled)
   console.warn(
     "Public API remains disabled. Complete OAuth settings before setting ENABLE_OPENAPI=true.",

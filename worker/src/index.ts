@@ -3,7 +3,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { emails, mailboxes } from './database/schema';
 import { getSessionCookie } from 'better-auth/cookies';
-import { authReady, createAuth } from './auth';
+import { authReady, createAuth, oauthComplete, passwordLoginConfigured } from './auth';
 import accountRoutes from './account-routes';
 import { edgeGuard, reserveGlobal, failure, globalBudget } from './guard';
 import { positive, GLOBAL_SHARDS, DEFAULT_MAX_ACTIVE_MAILBOXES } from './limits';
@@ -52,6 +52,8 @@ export interface Env extends Omit<CloudflareBindings, 'RESEND_API_KEY' | 'MAILCH
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   ADMIN_EMAILS?: string;
+  STATIC_ADMIN_EMAIL?: string;
+  STATIC_ADMIN_PASSWORD?: string;
   SEND_USER_DAILY_LIMIT?: string;
   SEND_GLOBAL_DAILY_LIMIT?: string;
 
@@ -77,6 +79,43 @@ app.all('/api/auth/*', async c => {
   const budget = await reserveGlobal(c.env, c.req.header('CF-Connecting-IP') ?? 'auth');
   if (budget) return budget;
   return createAuth(c.env).handler(c.req.raw);
+});
+
+// 固定账密登录：凭据来自 STATIC_ADMIN_EMAIL / STATIC_ADMIN_PASSWORD。
+// 本地放 .dev.vars，生产由 configure.mjs 以 Worker Secret 上传；两者都不配置时此入口不存在。
+app.post('/api/password-login', async (c) => {
+  const email = (c.env.STATIC_ADMIN_EMAIL ?? '').trim().toLowerCase();
+  const password = c.env.STATIC_ADMIN_PASSWORD ?? '';
+  if (!email || !password) return failure('NOT_FOUND', 'Password sign-in is not configured', 404);
+  if (!authReady(c.env)) return failure('AUTH_UNAVAILABLE', 'Sign-in is not configured yet', 503);
+  let body: { email?: string; password?: string };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ message: 'Invalid request body' }, 400);
+  }
+  // 允许只输入本地部分（如 admin），自动补全第一个邮箱域名
+  let input = (body.email ?? '').trim().toLowerCase();
+  if (input && !input.includes('@')) {
+    const domain = (c.env.EMAIL_DOMAIN ?? '').split(',').map((d) => d.trim().toLowerCase()).filter(Boolean)[0];
+    if (domain) input = `${input}@${domain}`;
+  }
+  if (input !== email || (body.password ?? '') !== password) {
+    // 失败限速：每 IP 每 5 分钟最多 10 次失败，防止线上爆破
+    const guard = await c.env.ACCESS.getByName('pwlogin:' + (c.req.header('CF-Connecting-IP') ?? 'local')).consume([{ key: 'fail', max: 10, seconds: 300 }]);
+    return failure('UNAUTHORIZED', guard.allowed ? 'Invalid email or password' : 'Too many failed attempts', guard.allowed ? 401 : 429, guard.retryAfter);
+  }
+  const auth = createAuth(c.env);
+  const attempt = () => auth.api.signInEmail({ body: { email, password }, asResponse: true }).catch(() => null);
+  let res = await attempt();
+  if (!res || !res.ok) {
+    const created = await auth.api.signUpEmail({ body: { email, password, name: 'Admin' }, asResponse: true }).catch(() => null);
+    if (created?.ok) {
+      await c.env.DB.prepare('UPDATE auth_user SET email_verified = 1 WHERE email = ?').bind(email).run();
+      res = await attempt();
+    }
+  }
+  return res ?? c.json({ message: 'Password sign-in failed' }, 401);
 });
 
 // 配置 CORS
@@ -161,6 +200,8 @@ function buildPublicConfig(env: Env): PublicAppConfig {
     turnstileEnabled,
     cookiesSecret: '',
     authEnabled: authReady(env),
+    oauthEnabled: oauthComplete(env),
+    passwordLoginEnabled: passwordLoginConfigured(env),
     apiDailyLimit: positive(env.API_DAILY_LIMIT, 1000),
     mailboxDailyLimit: positive(env.MAILBOX_DAILY_LIMIT, 20),
     maxActiveMailboxes: positive(env.MAX_ACTIVE_MAILBOXES, DEFAULT_MAX_ACTIVE_MAILBOXES),

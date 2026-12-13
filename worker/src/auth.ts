@@ -6,15 +6,23 @@ import { drizzle } from "drizzle-orm/d1";
 import * as schema from "./auth-schema";
 import type { Env } from "./index";
 import { generateUserKey, hashToken } from "./key-token";
+export function oauthComplete(env: Env) {
+  return Boolean(
+    env.GITHUB_CLIENT_ID &&
+      env.GITHUB_CLIENT_SECRET &&
+      env.GOOGLE_CLIENT_ID &&
+      env.GOOGLE_CLIENT_SECRET,
+  );
+}
+export function passwordLoginConfigured(env: Env) {
+  return Boolean(env.STATIC_ADMIN_EMAIL && env.STATIC_ADMIN_PASSWORD);
+}
 export function authReady(env: Env) {
   return Boolean(
     env.BETTER_AUTH_SECRET &&
       env.API_KEY_SECRET &&
       env.BETTER_AUTH_URL &&
-      env.GITHUB_CLIENT_ID &&
-      env.GITHUB_CLIENT_SECRET &&
-      env.GOOGLE_CLIENT_ID &&
-      env.GOOGLE_CLIENT_SECRET,
+      (oauthComplete(env) || passwordLoginConfigured(env)),
   );
 }
 export function createAuth(env: Env, creatingFor?: string) {
@@ -48,6 +56,13 @@ export function createAuth(env: Env, creatingFor?: string) {
         clientId: env.GOOGLE_CLIENT_ID ?? "",
         clientSecret: env.GOOGLE_CLIENT_SECRET ?? "",
       },
+    },
+    emailAndPassword: {
+      // 仅在配置固定账密时启用；HTTP 端点仍被 /api/auth 白名单拦截，
+      // 会话只经 /api/password-login 校验后签发。
+      enabled: passwordLoginConfigured(env),
+      // 准入强度由 /api/password-login 网关决定，这里放宽默认 8 位下限
+      minPasswordLength: 1,
     },
     user: {
       additionalFields: {

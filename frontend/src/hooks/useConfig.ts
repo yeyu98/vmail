@@ -9,6 +9,8 @@ export interface AppConfig {
   apiRateLimitPerMinute: number;
   openApiEnabled: boolean;
   authEnabled: boolean;
+  oauthEnabled?: boolean;
+  passwordLoginEnabled?: boolean;
   setupRequired: boolean;
   upgradeNotice: string;
   apiDailyLimit: number;

@@ -17,6 +17,8 @@ export type PublicAppConfig = {
   turnstileEnabled: boolean;
   cookiesSecret: string;
   authEnabled: boolean;
+  oauthEnabled: boolean;
+  passwordLoginEnabled: boolean;
   apiDailyLimit: number;
   mailboxDailyLimit: number;
   maxActiveMailboxes: number;
