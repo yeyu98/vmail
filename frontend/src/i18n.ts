@@ -21,9 +21,10 @@ i18n
   .init({
     // 调试模式，将在控制台输出 i18n 相关信息
     debug: false,
-    lng: initialLocale?.i18nCode,
+    // 仅在访问本地化路由（/ja、/de 等）时锁定语言；根路径交给用户偏好或默认中文
+    lng: initialLocale?.slug ? initialLocale.i18nCode : undefined,
     // 如果检测到的语言不受支持，则回退到该语言
-    fallbackLng: "en",
+    fallbackLng: "zh",
     // fix: 显式指定要加载的命名空间为 'common'
     // 修复 i18next 默认请求 translation.json 的问题
     ns: ["common"],
@@ -56,8 +57,8 @@ i18n
     },
     // 语言检测器的配置
     detection: {
-      // 检测语言的顺序：先检查缓存，再检测浏览器语言
-      order: ["htmlTag", "cookie", "localStorage", "navigator"],
+      // 只认用户显式保存过的偏好；无偏好时使用默认中文（fallbackLng）
+      order: ["cookie", "localStorage"],
       // 缓存检测到的语言到这些位置
       caches: ["cookie", "localStorage"],
       // 用于缓存的 key 名称
