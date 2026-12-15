@@ -91,7 +91,16 @@ async function expire(email: string) {
 }
 
 describe("mailbox recovery", () => {
-  it("receives fresh messages after recovery and does not change 24-hour message retention", async () => {
+  const runScheduled = async () => {
+    const scheduledCtx = createExecutionContext();
+    await worker.scheduled(
+      { scheduledTime: Date.now(), cron: "0 * * * *", noRetry() {} },
+      bindings,
+      scheduledCtx,
+    );
+    await waitOnExecutionContext(scheduledCtx);
+  };
+  it("keeps account mail for two weeks so a recovered mailbox gets it back", async () => {
     const owner = await user(),
       data = input(owner.id);
     await recoverMailbox(bindings, data);
@@ -116,34 +125,33 @@ describe("mailbox recovery", () => {
     );
     await waitOnExecutionContext(ctx);
     expect(rejected).toBe("");
+    const stored = () =>
+      bindings.DB.prepare("SELECT id FROM emails WHERE message_to=?")
+        .bind(data.address)
+        .first();
     expect(
       await bindings.DB.prepare("SELECT subject FROM emails WHERE message_to=?")
         .bind(data.address)
         .first(),
     ).toEqual({ subject: "Recovery receipt" });
+    // 两天前的邮件不再按 24 小时清理
     await bindings.DB.prepare(
       "UPDATE emails SET created_at=unixepoch()-172800 WHERE message_to=?",
     )
       .bind(data.address)
       .run();
-    const scheduledCtx = createExecutionContext();
-    await worker.scheduled(
-      { scheduledTime: Date.now(), cron: "0 * * * *", noRetry() {} },
-      bindings,
-      scheduledCtx,
-    );
-    await waitOnExecutionContext(scheduledCtx);
-    expect(
-      await bindings.DB.prepare("SELECT id FROM emails WHERE message_to=?")
-        .bind(data.address)
-        .first(),
-    ).toBeNull();
+    await runScheduled();
+    expect(await stored()).not.toBeNull();
+    // 超过两周才删除，删除后恢复邮箱也找不回
+    await bindings.DB.prepare(
+      "UPDATE emails SET created_at=unixepoch()-15*86400 WHERE message_to=?",
+    )
+      .bind(data.address)
+      .run();
+    await runScheduled();
+    expect(await stored()).toBeNull();
     expect((await recoverMailbox(bindings, data)).code).toBe("RECOVERED");
-    expect(
-      await bindings.DB.prepare("SELECT id FROM emails WHERE message_to=?")
-        .bind(data.address)
-        .first(),
-    ).toBeNull();
+    expect(await stored()).toBeNull();
   });
   it("imports 38 approved addresses under the default 100-slot cap", async () => {
     const owner = await user();

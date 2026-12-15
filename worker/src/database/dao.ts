@@ -3,6 +3,7 @@ import { count, desc, asc, eq, and, inArray, lt, sql, or } from "drizzle-orm";
 import { DrizzleD1Database } from "drizzle-orm/d1";
 // refactor: 更新 schema 的导入路径
 import { emails, InsertEmail, apiKeys, InsertApiKey, mailboxes, InsertMailbox, siteStats, SiteStats, dailyStats, DailyStats, apiRateLimits } from "./schema";
+import { extractHighlights, type EmailLink } from "../email-highlights";
 
 export async function insertEmail(db: DrizzleD1Database, email: InsertEmail) {
   try {
@@ -88,26 +89,6 @@ export async function deleteEmails(db: DrizzleD1Database, ids: string[]) {
         return { count: result.meta.changes };
     } catch (e) {
         console.error(e);
-        return { count: 0 };
-    }
-}
-
-/**
- * 新增函数：根据提供的过期时间删除此时间之前的所有邮件。
- * @param db Drizzle 数据库实例。
- * @param expirationTime 一个 Date 对象，表示过期时间点。
- * @returns 返回一个包含已删除邮件数量的对象，或在出错时返回 { count: 0 }。
- */
-export async function deleteExpiredEmails(db: DrizzleD1Database, expirationTime: Date) {
-    try {
-        // 使用Drizzle的lt（小于）操作符来比较createdAt字段和expirationTime
-        const result = await db.delete(emails).where(lt(emails.createdAt, expirationTime)).execute();
-        // 返回受影响的行数，即已删除的邮件数量
-        return { count: result.meta.changes };
-    } catch (e) {
-        // 如果在删除过程中发生错误，则在控制台打印错误信息
-        console.error('清理过期邮件失败:', e);
-        // 并返回一个表示删除数量为0的对象
         return { count: 0 };
     }
 }
@@ -209,6 +190,51 @@ export async function findMailboxByAddress(db: DrizzleD1Database, address: strin
 }
 
 /**
+ * 验证码与关键链接在收信时提取。提取功能上线前入库的邮件这两个字段为 NULL：
+ * 首次读到时补算并写回，之后不再重算。补算失败不影响读取。
+ */
+type HighlightRow = {
+  id: string;
+  codes: string[] | null;
+  links: EmailLink[] | null;
+  subject?: string | null;
+  text?: string | null;
+  html?: string | null;
+};
+export async function fillHighlights(db: DrizzleD1Database, rows: HighlightRow[]) {
+  const pending = rows.filter((row) => row.codes === null && row.links === null);
+  if (!pending.length) return;
+  try {
+    const bare = pending.filter((row) => !("html" in row));
+    const bodies = bare.length
+      ? new Map(
+          (
+            await db
+              .select({ id: emails.id, subject: emails.subject, text: emails.text, html: emails.html })
+              .from(emails)
+              .where(inArray(emails.id, bare.map((row) => row.id)))
+          ).map((body) => [body.id, body]),
+        )
+      : new Map();
+    const updates = [];
+    for (const row of pending) {
+      // 只把提取结果写回摘要行，正文不能跟着进入列表响应
+      const source = "html" in row ? row : bodies.get(row.id);
+      const highlights = source
+        ? extractHighlights(source)
+        : { codes: [], links: [] };
+      row.codes = highlights.codes;
+      row.links = highlights.links;
+      updates.push(db.update(emails).set(highlights).where(eq(emails.id, row.id)));
+    }
+    const [first, ...rest] = updates;
+    if (first) await db.batch([first, ...rest]);
+  } catch (e) {
+    console.error("fillHighlights error:", e);
+  }
+}
+
+/**
  * 获取邮箱的邮件列表（带分页）
  */
 export async function getMailboxMessages(db: DrizzleD1Database, address: string, options: {limit: number; cursor?: string}) {
@@ -220,9 +246,10 @@ export async function getMailboxMessages(db: DrizzleD1Database, address: string,
     const date = new Date(cursor.time);
     boundary = or(lt(emails.createdAt, date), and(eq(emails.createdAt, date), lt(emails.id, cursor.id)));
   }
-  const rows = await db.select({id: emails.id, from: emails.from, subject: emails.subject, receivedAt: emails.createdAt, preview: sql<string>`substr(${emails.text}, 1, 100)`})
+  const rows = await db.select({id: emails.id, from: emails.from, subject: emails.subject, receivedAt: emails.createdAt, preview: sql<string>`substr(${emails.text}, 1, 100)`, codes: emails.codes, links: emails.links})
     .from(emails).where(and(eq(emails.messageTo, address), boundary)).orderBy(desc(emails.createdAt), desc(emails.id)).limit(options.limit + 1);
   const data = rows.slice(0, options.limit), last = data.at(-1);
+  await fillHighlights(db, data);
   return { data, pagination: { limit: options.limit, nextCursor: rows.length > options.limit && last ? btoa(JSON.stringify({time: last.receivedAt.getTime(), id: last.id})) : null } };
 }
 
@@ -240,7 +267,9 @@ export async function findMailboxMessage(
       .from(emails)
       .where(and(eq(emails.id, messageId), eq(emails.messageTo, address)))
       .execute();
-    return result.length === 1 ? result[0] : null;
+    if (result.length !== 1) return null;
+    await fillHighlights(db, result);
+    return result[0];
   } catch (e) {
     console.error('findMailboxMessage error:', e);
     return null;

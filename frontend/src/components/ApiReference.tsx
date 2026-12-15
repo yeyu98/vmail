@@ -55,6 +55,10 @@ export function ApiReference({ zh, domain }: { zh: boolean; domain: string }) {
     subject: "Hello",
     receivedAt: "2026-10-18T00:05:00.000Z",
     preview: "Example email content",
+    codes: ["482913"],
+    links: [
+      { url: "https://example.com/verify?token=…", label: "Verify your email" },
+    ],
   };
   const json = (value: unknown) => JSON.stringify(value, null, 2);
   const curl = (method: string, path: string, body?: unknown) =>
@@ -141,8 +145,8 @@ export function ApiReference({ zh, domain }: { zh: boolean; domain: string }) {
       path: "/mailboxes/:id/messages",
       title: t("查询邮件列表", "List messages"),
       description: t(
-        "按接收时间从新到旧返回邮件摘要，接收时间相同时按邮件 id 倒序。摘要不含正文，使用邮件详情接口读取 text 和 html。",
-        "Return message summaries in descending receipt order, with id as the tie-breaker. Summaries do not include the full body; retrieve text and html from the message endpoint.",
+        "按接收时间从新到旧返回邮件摘要，接收时间相同时按邮件 id 倒序。摘要不含正文，使用邮件详情接口读取 text 和 html。codes 是收信时提取的验证码，links 是关键链接（url 用于复制，label 为按钮文案或域名）；两者各最多 4 项，没有时为空数组。",
+        "Return message summaries in descending receipt order, with id as the tie-breaker. Summaries do not include the full body; retrieve text and html from the message endpoint. codes holds verification codes detected on delivery and links holds key links (url to copy, label is the button text or host); each has at most 4 items and is empty when none were found.",
       ),
       parameters: [
         [
@@ -216,6 +220,8 @@ export function ApiReference({ zh, domain }: { zh: boolean; domain: string }) {
           subject: "Hello",
           text: "Example email content",
           html: "<p>Example email content</p>",
+          codes: summary.codes,
+          links: summary.links,
           headers: [],
           messageId: "<original-id@example.com>",
           createdAt: summary.receivedAt,

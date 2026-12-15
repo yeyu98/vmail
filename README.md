@@ -146,6 +146,7 @@ Vmail 是一个业余时间维护的开源项目。如果你愿意支持这个�
 | `GLOBAL_INBOUND_DAILY_LIMIT` | 100000 | 全站每日入站邮件预算；16 个固定分片 |
 | `MAILBOX_INBOUND_DAILY_LIMIT` | 100 | 每邮箱每日入站邮件数 |
 | `MAX_EMAIL_BYTES` | 262144 | 单封入站邮件最大字节数（256 KiB） |
+| `MAX_EMAIL_STORAGE_MB` | 2000 | 已存邮件正文的总预算（MB）；超出后从最旧的邮件起删除正文，保留发件人与主题 |
 | `SEND_USER_DAILY_LIMIT` | 10 | 每用户每日发件尝试数，跨邮箱共用 |
 | `SEND_GLOBAL_DAILY_LIMIT` | 100 | 全站每日发件尝试数，独立于入站预算 |
 | `SEND_RATE_LIMIT_PER_MINUTE` | 3 | 每用户及每邮箱每分钟发件数（运行时最高 1000） |

@@ -12,7 +12,7 @@ import {
   findMailboxMessage,
   deleteMailboxMessage,
 } from "./database/dao";
-import { MAX_API_KEYS, positive, DEFAULT_MAX_ACTIVE_MAILBOXES } from "./limits";
+import { MAX_API_KEYS, positive } from "./limits";
 import { createMailboxToken, isAllowedMailboxAddress } from "./sender";
 import { z } from "zod";
 import { recoverMailbox } from "./mailbox-recovery";
@@ -231,42 +231,43 @@ routes.post("/mailbox-history/restore", async (c) => {
       "Mailbox belongs to another account",
       409,
     );
-  const now = Date.now();
-  const expiresAt = now + 24 * 60 * 60 * 1000;
-  if (
-    !(await c.env.ACCESS.getByName("user:" + userId).reserveMailbox(
-      address,
-      expiresAt,
-      positive(c.env.MAX_ACTIVE_MAILBOXES, DEFAULT_MAX_ACTIVE_MAILBOXES),
-    ))
-  )
-    return failure("MAILBOX_LIMIT", "Mailbox creation limit reached", 429);
-  // 重建：清掉可能残留的旧邮件；条件更新防止并发下冒领
-  await c.env.DB.prepare("DELETE FROM emails WHERE message_to=?")
-    .bind(address)
-    .run();
-  const saved = await c.env.DB.prepare(
-    "INSERT INTO mailboxes (id,address,domain,api_key_id,user_id,expires_at,created_at,updated_at) VALUES (?,?,?,'recovery',?,?,?,?) " +
-      "ON CONFLICT(address) DO UPDATE SET user_id=excluded.user_id, expires_at=excluded.expires_at, updated_at=excluded.updated_at " +
-      "WHERE mailboxes.user_id IS NULL OR mailboxes.user_id='' OR mailboxes.user_id=excluded.user_id RETURNING id",
-  )
-    .bind(
-      crypto.randomUUID(),
-      address,
-      address.split("@")[1],
-      userId,
-      Math.floor(expiresAt / 1000),
-      Math.floor(now / 1000),
-      Math.floor(now / 1000),
-    )
-    .first<{ id: string }>();
-  if (!saved)
+  const claimed = box?.user_id !== userId && state.owner !== userId;
+  // 认领无主地址时只清掉认领前就在的邮件：邮件不能跟着地址换人，新收的邮件不受影响
+  const previous = claimed
+    ? (
+        await c.env.DB.prepare("SELECT id FROM emails WHERE message_to=?")
+          .bind(address)
+          .all<{ id: string }>()
+      ).results.map((row) => row.id)
+    : [];
+  // 经恢复租约重新激活。已过期的邮箱只有这条路径会真正恢复收件与凭证。
+  const result = await recoverMailbox(c.env, {
+    userId,
+    actorId: userId,
+    address,
+    reason: "Mailbox history restore",
+    allowClaim: true,
+    source: "history",
+  });
+  if (result.code !== "RECOVERED")
     return failure(
-      "OWNERSHIP_CONFLICT",
-      "Mailbox belongs to another account",
-      409,
+      result.code,
+      RECOVERY_MESSAGES[result.code] ?? "Recovery is incomplete. Please retry.",
+      result.code === "MAILBOX_LIMIT"
+        ? 429
+        : result.code === "RETRY_REQUIRED"
+          ? 503
+          : result.code === "INVALID_ADDRESS"
+            ? 400
+            : 409,
     );
-  await ledger.activateMailbox(expiresAt, false, userId);
+  // 同一账户恢复自己的邮箱：保留留存邮件，恢复后原样可见。
+  if (previous.length)
+    await c.env.DB.prepare(
+      "DELETE FROM emails WHERE message_to=? AND id IN (SELECT value FROM json_each(?))",
+    )
+      .bind(address, JSON.stringify(previous))
+      .run();
   return c.json({
     address,
     mailboxToken: await createMailboxToken(
@@ -275,10 +276,19 @@ routes.post("/mailbox-history/restore", async (c) => {
       Date.now(),
       24 * 60 * 60,
     ),
-    expiresAt,
+    expiresAt: result.expiresAt,
   });
 });
 // Recovery authenticates by account ownership, not by the expired mailbox token.
+const RECOVERY_MESSAGES: Record<string, string> = {
+  MAILBOX_LIMIT:
+    "Active mailbox limit reached. Wait for another mailbox to expire.",
+  OWNERSHIP_CONFLICT: "Mailbox ownership requires administrator review.",
+  INVALID_ADDRESS: "This mailbox domain is no longer available.",
+  RECOVERY_BUSY: "Mailbox recovery is in progress. Please retry shortly.",
+  ACCOUNT_BANNED: "Account is banned",
+  ACCOUNT_NOT_VERIFIED: "A verified account is required",
+};
 routes.post("/mailboxes/:id/reactivate", async (c) => {
   const userId = c.get("account").id;
   const box = await c.env.DB.prepare(
@@ -306,18 +316,9 @@ routes.post("/mailboxes/:id/reactivate", async (c) => {
     allowClaim: false,
   });
   if (result.code === "RECOVERED") return c.json(result);
-  const messages: Record<string, string> = {
-    MAILBOX_LIMIT:
-      "Active mailbox limit reached. Wait for another mailbox to expire.",
-    OWNERSHIP_CONFLICT: "Mailbox ownership requires administrator review.",
-    INVALID_ADDRESS: "This mailbox domain is no longer available.",
-    RECOVERY_BUSY: "Mailbox recovery is in progress. Please retry shortly.",
-    ACCOUNT_BANNED: "Account is banned",
-    ACCOUNT_NOT_VERIFIED: "A verified account is required",
-  };
   return failure(
     result.code,
-    messages[result.code] ?? "Recovery is incomplete. Please retry.",
+    RECOVERY_MESSAGES[result.code] ?? "Recovery is incomplete. Please retry.",
     result.code === "MAILBOX_LIMIT"
       ? 429
       : result.code === "RETRY_REQUIRED"

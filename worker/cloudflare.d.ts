@@ -20,6 +20,7 @@ interface __BaseEnv_CloudflareBindings {
 	GLOBAL_INBOUND_DAILY_LIMIT: string;
 	MAILBOX_INBOUND_DAILY_LIMIT: string;
 	MAX_EMAIL_BYTES: string;
+	MAX_EMAIL_STORAGE_MB: string;
 	SUSPEND_DATABASE_ACCESS: string;
 	GOOGLE_CLIENT_ID: string;
 	GOOGLE_CLIENT_SECRET: string;

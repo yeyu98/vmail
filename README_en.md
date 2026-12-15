@@ -174,6 +174,7 @@ Replace the example origin with `BETTER_AUTH_URL`. Set Google Authorized JavaScr
 | `GLOBAL_INBOUND_DAILY_LIMIT` | 100000 | Daily inbound email budget across 16 fixed shards |
 | `MAILBOX_INBOUND_DAILY_LIMIT` | 100 | Inbound messages per mailbox per day |
 | `MAX_EMAIL_BYTES` | 262144 | Maximum inbound message size in bytes (256 KiB) |
+| `MAX_EMAIL_STORAGE_MB` | 2000 | Total budget (MB) for stored message bodies; once exceeded, bodies are removed oldest first while sender and subject are kept |
 | `SEND_USER_DAILY_LIMIT` | 10 | Daily sending attempts per user, shared across mailboxes |
 | `SEND_GLOBAL_DAILY_LIMIT` | 100 | Daily sending attempts across the site, separate from inbound budget |
 | `SEND_RATE_LIMIT_PER_MINUTE` | 3 | Sending attempts per user and per mailbox per minute (runtime cap 1,000) |

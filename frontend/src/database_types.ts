@@ -10,6 +10,12 @@ export type Address = {
   name: string;
 };
 
+// 收信时从邮件里提取出的关键链接：label 是按钮文案，没有文案时为域名
+export type EmailLink = {
+    url: string;
+    label: string;
+};
+
 // 定义 Email 类型，这是邮件对象的主要结构
 export type Email = {
     id: string;
@@ -31,6 +37,9 @@ export type Email = {
     date: string | null;
     html: string | null;
     text: string | null;
+    // 验证码与关键链接；列表接口只返回摘要，所以其余字段在列表行里不存在
+    codes?: string[] | null;
+    links?: EmailLink[] | null;
     createdAt: Date; // 注意：这里是Date类型，但在API传输时通常是字符串，使用时请注意转换
     updatedAt: Date; // 注意：同上
 };

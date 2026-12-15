@@ -7,12 +7,14 @@ import { authReady, createAuth, oauthComplete, passwordLoginConfigured } from '.
 import { allocateMailboxAddress } from './mailbox-naming';
 import accountRoutes from './account-routes';
 import { edgeGuard, reserveGlobal, failure, globalBudget } from './guard';
-import { positive, GLOBAL_SHARDS, DEFAULT_MAX_ACTIVE_MAILBOXES } from './limits';
+import { positive, GLOBAL_SHARDS, DEFAULT_MAX_ACTIVE_MAILBOXES, DEFAULT_MAX_EMAIL_STORAGE_MB } from './limits';
 import { hashToken } from './key-token';
 export { AccessLedger } from './access-ledger';
 import { cors } from 'hono/cors';
 // 导入数据库相关的模块
-import { deleteEmails, findEmailById, getEmailsByMessageTo, insertEmail, deleteExpiredEmails, insertApiKey, getSiteStats, incrementEmailsReceived, incrementApiKeysCreated, incrementAddressesCreated, incrementDailyAddressesCreated, incrementDailyEmailsReceived, incrementDailyApiKeysCreated, getMailboxMetaByAddress, incrementAndGetApiRateWindowCount } from './database/dao';
+import { deleteEmails, findEmailById, getEmailsByMessageTo, insertEmail, insertApiKey, getSiteStats, incrementEmailsReceived, incrementApiKeysCreated, incrementAddressesCreated, incrementDailyAddressesCreated, incrementDailyEmailsReceived, incrementDailyApiKeysCreated, getMailboxMetaByAddress, incrementAndGetApiRateWindowCount, fillHighlights } from './database/dao';
+import { extractHighlights } from './email-highlights';
+import { purgeExpiredEmails, trimEmailBodies } from './email-retention';
 import { getD1DB } from './database/db';
 import { InsertEmail, insertEmailSchema } from './database/schema';
 import { nanoid } from 'nanoid/non-secure';
@@ -472,7 +474,9 @@ api.post('/api-keys', c => failure('LOGIN_REQUIRED', 'Sign in at /api-docs to cr
 api.post('/emails', mailboxAuth, async c => {
   const body = await c.req.json<{ address?: string; limit?: number }>();
   if (body.address !== c.get('mailbox')) return failure('FORBIDDEN', 'Mailbox does not match authorization', 403);
-  const rows = await getD1DB(c.env.DB).select({ id: emails.id, from: emails.from, subject: emails.subject, date: emails.date, createdAt: emails.createdAt, text: sql<string>`substr(${emails.text},1,100)` }).from(emails).where(eq(emails.messageTo, c.get('mailbox'))).orderBy(sql`${emails.createdAt} desc`).limit(Math.min(50, positive(String(body.limit ?? ''), 50)));
+  const db = getD1DB(c.env.DB);
+  const rows = await db.select({ id: emails.id, from: emails.from, subject: emails.subject, date: emails.date, createdAt: emails.createdAt, text: sql<string>`substr(${emails.text},1,100)`, codes: emails.codes, links: emails.links }).from(emails).where(eq(emails.messageTo, c.get('mailbox'))).orderBy(sql`${emails.createdAt} desc`).limit(Math.min(50, positive(String(body.limit ?? ''), 50)));
+  await fillHighlights(db, rows);
   return c.json(rows);
 });
 api.post('/emails/meta', mailboxAuth, async c => c.json(await getMailboxMetaByAddress(getD1DB(c.env.DB), c.get('mailbox'))));
@@ -598,6 +602,7 @@ export default {
       const raw = await new Response(message.raw).text();
       // 使用 postal-mime 解析邮件
       const mail = await new PostalMime().parse(raw);
+      const highlights = extractHighlights(mail);
       const now = new Date();
 
       // **关键修复**：显式地从解析结果中映射字段，而不是使用对象展开(...)
@@ -622,6 +627,9 @@ export default {
         date: mail.date,
         html: mail.html,
         text: mail.text,
+        // 收信时就提取验证码与关键链接，列表不必读正文
+        codes: highlights.codes,
+        links: highlights.links,
         createdAt: now,
         updatedAt: now,
       };
@@ -722,7 +730,6 @@ export default {
 
   // 定时任务 (清理过期邮件)
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
-      const db = getD1DB(env.DB);
       if (env.SUSPEND_DATABASE_ACCESS === 'true') return;
       await env.DB.prepare('DELETE FROM outbound_logs WHERE id IN (SELECT id FROM outbound_logs WHERE created_at < ? ORDER BY created_at LIMIT 5000)').bind(Date.now() - 30 * 86400_000).run();
       await env.DB.prepare('DELETE FROM api_request_logs WHERE id IN (SELECT id FROM api_request_logs WHERE created_at < ? ORDER BY created_at LIMIT 5000)').bind(Date.now() - 7 * 86400_000).run();
@@ -730,10 +737,11 @@ export default {
       await env.DB.prepare(
         "DELETE FROM mailboxes WHERE id IN (SELECT id FROM mailboxes WHERE expires_at IS NOT NULL AND CASE WHEN expires_at > 10000000000 THEN expires_at < ? ELSE expires_at < ? END ORDER BY expires_at LIMIT 5000)",
       ).bind(Date.now() - 30 * 86400_000, Math.floor((Date.now() - 30 * 86400_000) / 1000)).run();
-      // 修复：将清理时间从1小时修改为24小时（1天）
-      const oneDayAgo = new Date(Date.now() - 1000 * 60 * 60 * 24);
-      await deleteExpiredEmails(db, oneDayAgo);
-      console.log(`已清理 ${oneDayAgo.toISOString()} 之前的过期邮件`); // 添加日志
+      // 邮件保留：登录账户的邮箱保留两周，过期后可随邮箱恢复；其余邮箱仍按 24 小时清理。
+      // 正文总量超过预算时，从最旧的邮件起剥离正文。
+      const purged = await purgeExpiredEmails(env.DB);
+      const trimmed = await trimEmailBodies(env.DB, positive(env.MAX_EMAIL_STORAGE_MB, DEFAULT_MAX_EMAIL_STORAGE_MB) * 1048576);
+      console.log(`已清理 ${purged} 封过期邮件，剥离 ${trimmed} 封邮件的正文`);
   },
 };
 

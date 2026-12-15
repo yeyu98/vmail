@@ -113,8 +113,8 @@ export function AdminOverviewPage() {
                 label: zh ? "当前留存邮件" : "Retained messages",
                 value: data.retainedEmails,
                 note: zh
-                  ? "24 小时有效期内，尚未删除的邮件"
-                  : "Undeleted messages within 24-hour retention",
+                  ? "仍在保留期内的邮件：账户邮箱两周，其余 24 小时"
+                  : "Messages still within retention: two weeks for account mailboxes, 24 hours otherwise",
                 icon: "mail",
               },
             ].map((card) => (
@@ -567,6 +567,10 @@ export function AdminOverviewPage() {
                         [
                           "reactivate",
                           zh ? "用户重新启用" : "User reactivation",
+                        ],
+                        [
+                          "history_restore",
+                          zh ? "历史邮箱恢复" : "History restore",
                         ],
                       ] as const
                     ).map(([action, label]) => (

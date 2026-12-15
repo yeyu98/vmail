@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatDistanceToNow, type Locale } from "date-fns";
 import { zhCN, enUS, fr, ja, de, ko, zhTW, it, pt, tr, ru } from "date-fns/locale";
@@ -16,6 +17,8 @@ import { MailDetail } from "../pages/MailDetail.tsx";
 import ArrowUturnLeft from "./icons/ArrowUturnLeft.tsx";
 import Expand from "./icons/Expand.tsx"; // feat: 导入 Expand 图标
 import SendIcon from "./icons/SendIcon.tsx";
+import { MailHighlights, HighlightList, type HighlightItem } from "./MailHighlights.tsx";
+import { InfoModal } from "./InfoModal.tsx";
 
 // 语言到 date-fns locale 的映射
 const localeMap: Record<string, Locale> = {
@@ -73,6 +76,9 @@ export function MailList({
   onOpenSender,
 }: MailListProps) {
   const { t, i18n } = useTranslation();
+  const zh = i18n.language.startsWith("zh");
+  // 一封邮件里有多个验证码或链接时，行里只放入口，点开在这里逐项展示
+  const [highlights, setHighlights] = useState<HighlightItem[] | null>(null);
 
   // 获取当前语言对应的 date-fns locale
   const currentLocale = localeMap[i18n.language] || enUS;
@@ -162,6 +168,12 @@ export function MailList({
           <div className="line-clamp-2 text-xs text-zinc-300 font-normal w-full">
             {(email.text || email.html || "").substring(0, 300)}
           </div>
+          <MailHighlights
+            codes={email.codes}
+            links={email.links}
+            onMore={setHighlights}
+            className="w-full"
+          />
         </div>
       </div>
     ));
@@ -272,6 +284,15 @@ export function MailList({
         )}>
         {renderBody()}
       </div>
+
+      <InfoModal
+        showModal={!!highlights}
+        setShowModal={(open) => {
+          if (!open) setHighlights(null);
+        }}
+        title={zh ? "验证码与链接" : "Codes and links"}>
+        <HighlightList items={highlights ?? []} />
+      </InfoModal>
     </div>
   );
 }

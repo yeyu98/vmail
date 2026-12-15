@@ -18,6 +18,8 @@ type RecoveryInput = {
   address: string;
   reason: string;
   allowClaim: boolean;
+  /** Set when a signed-in user restores an address from their own mailbox history. */
+  source?: "history";
   dryRun?: boolean;
 };
 export type RecoveryResult = {
@@ -32,7 +34,8 @@ export async function recoverMailbox(
   env: Env,
   input: RecoveryInput,
 ): Promise<RecoveryResult> {
-  const { address, userId, actorId, reason, allowClaim, dryRun } = input;
+  const { address, userId, actorId, reason, allowClaim, source, dryRun } =
+    input;
   const result = (code: string): RecoveryResult => ({ address, code });
   if (env.SUSPEND_DATABASE_ACCESS === "true") return result("SERVICE_PAUSED");
   if (
@@ -104,7 +107,11 @@ export async function recoverMailbox(
         actorId,
         userId,
         address,
-        allowClaim ? "admin_import" : "reactivate",
+        source === "history"
+          ? "history_restore"
+          : allowClaim
+            ? "admin_import"
+            : "reactivate",
         reason,
         box?.user_id ?? null,
         box?.expires_at ?? null,

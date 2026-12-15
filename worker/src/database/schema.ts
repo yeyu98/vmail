@@ -44,6 +44,12 @@ export type Address = {
   name: string;
 };
 
+// 邮件里提取出的关键链接：url 用于复制，label 是按钮文案（没有文案时为域名）
+export type EmailLink = {
+  url: string;
+  label: string;
+};
+
 // 定义 Email 类型，通过 drizzle-orm 从数据库表结构推断得出
 export type Email = typeof emails.$inferSelect;
 
@@ -68,6 +74,9 @@ export const emails = sqliteTable("emails", {
   date: text("date"),
   html: text("html"),
   text: text("text"),
+  // 收信时提取的验证码与关键链接；NULL 表示入库时尚未提取（旧数据，读取时补算）
+  codes: text("codes", { mode: "json" }).$type<string[]>(),
+  links: text("links", { mode: "json" }).$type<EmailLink[]>(),
   createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
   updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
 }, (table) => ({
@@ -92,6 +101,8 @@ export const insertEmailSchema = createInsertSchema(emails, {
   to: z.array(AddressSchema).optional(),
   cc: z.array(AddressSchema).optional(),
   bcc: z.array(AddressSchema).optional(),
+  codes: z.array(z.string()).optional(),
+  links: z.array(z.object({ url: z.string(), label: z.string() })).optional(),
 });
 
 // 定义 InsertEmail 类型，从 Zod schema 推断

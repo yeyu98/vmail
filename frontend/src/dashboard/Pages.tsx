@@ -636,8 +636,8 @@ export function MailboxesPage() {
       <section className="dash-panel">
         <p className="page-description">
           {zh
-            ? `最多同时启用 ${config.maxActiveMailboxes} 个邮箱。已绑定的过期地址可重新启用 24 小时；历史邮件仍按收件后 24 小时清理，过期停用期间不接收邮件。`
-            : `Up to ${config.maxActiveMailboxes} active mailboxes. Reactivate an expired, account-owned address for 24 hours. Messages are still deleted after 24 hours; inactive mailboxes do not receive mail.`}
+            ? `最多同时启用 ${config.maxActiveMailboxes} 个邮箱。已绑定的过期地址可重新启用 24 小时，两周内收到的邮件会一并找回；过期停用期间不接收邮件。`
+            : `Up to ${config.maxActiveMailboxes} active mailboxes. Reactivate an expired, account-owned address for 24 hours; mail received in the last two weeks comes back with it. Inactive mailboxes do not receive mail.`}
         </p>
         <QueryState loading={q.isLoading} error={q.error} />
         {q.data?.mailboxes.length ? (

@@ -1,5 +1,15 @@
 # Upgrade to v3.2.2
 
+## Two-week mail retention and code / link extraction
+
+Apply **0010_email_highlights.sql** with this update to add code and link columns to the messages table; the deployment script runs migrations automatically. Mail stored before the upgrade is processed the first time it is read, so no backfill is needed. A new `MAX_EMAIL_STORAGE_MB` variable (default 2000) can be overridden in `.env` or Actions Secrets.
+
+- Mailboxes owned by an account keep their mail for **14 days** (previously 24 hours). Restore an expired address from "Mailbox history" on the home page or reactivate it in the dashboard and mail received within two weeks is still there. Mailboxes without an owner cannot be read by anyone once expired and keep the 24-hour retention.
+- When an unowned address is claimed, the previous user's mail is deleted; mail never follows an address to a new owner.
+- Once stored message bodies exceed `MAX_EMAIL_STORAGE_MB` in total, the oldest bodies are removed every hour while sender, subject and extracted codes/links are kept. Such a message shows "No content to display" when opened.
+- Verification codes and key links (up to four each) are extracted when mail arrives. Click one in the inbox to copy it; a message with several shows them in a dialog. Message summaries and details now include `codes` and `links`.
+- Fix: restoring an **expired** address from mailbox history did not reactivate the mailbox, so the issued credential was invalid and the address could not receive mail. Restore now uses the same recovery flow as "Reactivate" and writes an audit record (`history_restore`); a restored mailbox is read with the account session.
+
 ## User list pagination improvements
 
 Apply **0008_admin_user_pagination.sql** with this update to index registration-time sorting; the deployment script runs migrations automatically. The admin user list defaults to newest registrations first, with ID as a stable tie-breaker, and supports oldest first, total users, current/total pages, page jumps, and 20/50/100 users per page. Pagination and sorting are preserved in the URL. The internal `/api/account/admin/users` endpoint now accepts `page`, `pageSize`, and `sort=newest|oldest`, and returns `total`, `page`, `pageSize`, and `totalPages`. Update the frontend and Worker together.
