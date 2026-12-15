@@ -303,7 +303,8 @@
 .public-app [class*="bg-zinc-900"]{background-color:#1e2621}
 .public-app [class*="border-zinc-700"],.public-app [class*="border-zinc-800"]{border-color:#38453c}
 .public-app [class*="text-zinc-400"]{color:#9eaea3}
-.public-app [class*="bg-cyan-400"]{color:#203d2d}
+/* 只给实心的 bg-cyan-400 按钮配深色字；整词匹配，避免连 bg-cyan-400/10 这类淡底色一起改掉字色 */
+.public-app [class~="bg-cyan-400"]{color:#203d2d}
 .public-app [class*="bg-cyan-600"]{background-color:#438461}
 
 /* Let the inbox use the viewport instead of leaving a fixed-height panel above the footer. */
